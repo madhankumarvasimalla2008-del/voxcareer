@@ -1,7 +1,9 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { DEMO_PROFILE } from "./demo-data";
+import { saveState } from "./persist";
 import { LIST_SECTIONS, type Prefs, type Profile, type TemplateId } from "./types";
 import type { TranscriptLine } from "./voice/types";
 import type { FindWorkPrefs, JobApplication, JobListing, JobPrefs, JobReport } from "@/features/jobs/types";
@@ -74,8 +76,13 @@ export function CareerProvider({ children }: { children: ReactNode }) {
     setHydrated(true);
   }, []);
 
+  // A failed write (storage full or disabled) must not crash the app: keep the in-memory state and warn once.
+  const saveFailed = useRef(false);
   useEffect(() => {
-    if (hydrated) localStorage.setItem(KEY, JSON.stringify(state));
+    if (!hydrated) return;
+    const ok = saveState(localStorage, KEY, state);
+    if (!ok && !saveFailed.current) toast.error("Couldn't save on this device", { description: "Your browser's storage is full or turned off. Your latest changes are kept until you close this tab." });
+    saveFailed.current = !ok;
   }, [state, hydrated]);
 
   const update: Ctx["update"] = (patch) =>

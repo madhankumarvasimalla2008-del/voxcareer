@@ -12,7 +12,8 @@
     "check:matching": "jiti scripts/check-matching.ts",
     "check:profile-update": "jiti scripts/check-profile-update.ts",
     "check:session-context": "jiti scripts/check-session-context.ts",
-    "check:job-search": "jiti scripts/check-job-search.ts"
+    "check:job-search": "jiti scripts/check-job-search.ts",
+    "check:profile-route": "jiti scripts/check-profile-route.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

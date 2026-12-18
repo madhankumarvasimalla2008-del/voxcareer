@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import type { SessionStatus, TranscriptLine, VoiceEvent, VoiceSession } from "@/lib/voice/types";
 import { useLiveVoice } from "@/lib/voice/use-live-voice";
 import { demoProfile, endVoiceSession, extractLiveProfile, startVoiceSession } from "@/lib/voice/voice-service";
+import { acceptLiveProfile } from "@/lib/persist";
 
 const UPDATE_STEPS = ["Retrieving your transcript from ElevenLabs", "Finding what's new in your own words", "Comparing it with your saved profile", "Preparing changes for you to check"];
 const GEN_STEPS = ["Retrieving your transcript from ElevenLabs", "Extracting facts with supporting quotes", "Checking quotes against your own words", "Preparing your profile for review"];
@@ -115,7 +116,7 @@ function InterviewWorkspace() {
     const ticker = setInterval(() => setGenStep((s) => Math.min(s + 1, GEN_STEPS.length - 1)), 2500);
     try {
       const { profile, transcript } = await extractLiveProfile(conversationId);
-      update({ profile, transcript, pendingConversationId: null });
+      update((s) => acceptLiveProfile(s, conversationId, profile, transcript)); // once per conversation
       toast.success("Profile built from your interview. Review what Vox found.");
       router.push("/profile");
     } catch (e) {

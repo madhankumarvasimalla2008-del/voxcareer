@@ -3,7 +3,7 @@
 import { useCareer } from "@/lib/store";
 import { extractProfileUpdate } from "@/lib/voice/voice-service";
 import type { Focus } from "./fields";
-import { applyDecisions, existingRefs, needsDecision, propose, type Decision } from "./merge";
+import { applyDecisions, existingRefs, needsDecision, propose, type Decision, type PendingUpdate } from "./merge";
 
 export function useProfileUpdate() {
   const { profile, jobPrefs, profileUpdate, profileUndo, update } = useCareer();
@@ -12,20 +12,23 @@ export function useProfileUpdate() {
   const run = async (conversationId: string, focus: Focus): Promise<"review" | "empty" | "failed"> => {
     if (!profile) return "failed";
     update({ profileUpdate: { conversationId, focus, status: "extracting", proposals: [], decisions: {} } });
+    // A duplicate or stale response only lands while this exact talk is still extracting, so it can't clobber a newer one.
+    const settle = (next: PendingUpdate | null) =>
+      update((s) => (s.profileUpdate?.conversationId === conversationId && s.profileUpdate.status === "extracting" ? { profileUpdate: next } : {}));
     try {
       const { update: result } = await extractProfileUpdate(conversationId, focus, existingRefs(profile));
       // The user is on the processing screen meanwhile, so `profile` is the profile the changes are proposed against.
       const proposals = propose(profile, jobPrefs, result);
       if (!proposals.length) {
-        update({ profileUpdate: null });
+        settle(null);
         return "empty";
       }
       const decisions = Object.fromEntries(proposals.filter((c) => !needsDecision(c)).map((c) => [c.id, "reject" as Decision]));
-      update({ profileUpdate: { conversationId, focus, status: "review", proposals, decisions } });
+      settle({ conversationId, focus, status: "review", proposals, decisions });
       return "review";
     } catch (e) {
       const error = e instanceof Error ? e.message : "Couldn't process your talk with Vox.";
-      update({ profileUpdate: { conversationId, focus, status: "failed", error, proposals: [], decisions: {} } });
+      settle({ conversationId, focus, status: "failed", error, proposals: [], decisions: {} });
       return "failed";
     }
   };

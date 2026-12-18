@@ -11,7 +11,11 @@ export class HttpError extends Error {
 }
 
 export function errorResponse(e: unknown, route: string) {
-  if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status });
+  if (e instanceof HttpError) {
+    // HttpError messages are user-facing by design (no secrets, no transcript), so they're safe to log.
+    if (e.status >= 500) console.warn(`[${route}] ${e.status}: ${e.message}`);
+    return Response.json({ error: e.message }, { status: e.status });
+  }
   // Log the error type only: messages from upstream libraries can echo request content.
   console.error(`[${route}] unexpected error:`, e instanceof Error ? e.name : typeof e);
   return Response.json({ error: "Something went wrong on our side. Please try again." }, { status: 500 });

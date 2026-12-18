@@ -47,58 +47,103 @@ Rules:
 // ---------- Provider: Google Gemini (free tier). Synthetic/demo candidate data only: the unpaid Gemini API
 // may use prompts to improve Google's products, so never send real candidates' personal information through it.
 
+// Verified 2026-12-19: @google/genai 3.11.1 documents it as its default model, and models.get lists generateContent.
 export const GEMINI_MODEL = "gemini-3.8-flash";
 
-type Provider = { configured: () => boolean; envHint: string; extract: (system: string, transcript: string, schema?: z.ZodType) => Promise<unknown> };
+/**
+ * Retry budget for transient Gemini failures. Fits the route's maxDuration (120s): ElevenLabs ≤15s +
+ * Gemini ≤ deadlineMs. The SDK's own retries stay off (it only retries when retryOptions is passed).
+ * Mutable so tests can shrink the delays.
+ */
+export const RETRY = { attempts: 3, baseDelayMs: 1000, maxDelayMs: 8000, deadlineMs: 95_000, attemptTimeoutMs: 60_000, minAttemptMs: 15_000 };
+const TRANSIENT = new Set([429, 500, 502, 503, 504]);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const PROVIDERS: Record<string, Provider> = {
-  gemini: {
-    configured: () => !!process.env.GEMINI_API_KEY,
-    envHint: "GEMINI_API_KEY",
-    async extract(system, transcript, schema = ExtractionSchema) {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+/** Server-side config check. LLM_PROVIDER: unset or exactly "gemini". Messages never echo the values. */
+export function geminiConfig(env: Record<string, string | undefined> = process.env): { apiKey: string } {
+  const provider = env.LLM_PROVIDER;
+  if (provider && provider !== "gemini") {
+    throw new HttpError(503, /^\s*["']?gemini["']?\s*$/i.test(provider)
+      ? "LLM_PROVIDER has extra spaces, quotes or capitals. Set it to exactly: gemini"
+      : "LLM_PROVIDER isn't supported. Supported: gemini.");
+  }
+  const apiKey = env.GEMINI_API_KEY;
+  if (!apiKey) throw new HttpError(503, "Profile extraction needs an LLM. Set GEMINI_API_KEY on the server (see README). Your transcript is safe: retry once it's set.");
+  if (/[\s"']/.test(apiKey)) throw new HttpError(503, "GEMINI_API_KEY contains spaces, line breaks or quotes. Paste only the key itself.");
+  return { apiKey };
+}
+
+/** Exponential backoff with equal jitter; a 429's RetryInfo delay is respected as a minimum. */
+function backoff(attempt: number, e: unknown): number {
+  const exp = Math.min(RETRY.maxDelayMs, RETRY.baseDelayMs * 2 ** (attempt - 1));
+  const jittered = exp / 2 + Math.random() * (exp / 2);
+  const hinted = e instanceof ApiError && /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(e.message);
+  return Math.max(jittered, hinted ? Number(hinted[1]) * 1000 : 0);
+}
+
+const isTimeout = (e: unknown) => e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError");
+
+/** Final, user-safe error for a failed Gemini call. Never includes the key, prompt or transcript. */
+function toHttpError(e: unknown): unknown {
+  if (e instanceof ApiError) {
+    // Gemini answers a bad key with 400 "API key not valid"; 401/403 for revoked/unauthorized keys.
+    if (e.status === 401 || e.status === 403 || (e.status === 400 && /api.key/i.test(e.message))) return new HttpError(503, "The AI service rejected the server's GEMINI_API_KEY. Your interview is saved: retry once the key is fixed.");
+    if (e.status === 404) return new HttpError(503, `The configured AI model (${GEMINI_MODEL}) isn't available to this API key. Your interview is saved.`);
+    if (e.status === 429) return new HttpError(503, "The AI service's rate limit or quota was reached. Your interview is saved: please try again in a minute.");
+    if (e.status >= 500) return new HttpError(503, "The AI service is temporarily unavailable. Your interview is saved: please try again in a minute.");
+    return new HttpError(502, "The AI service rejected the extraction request.");
+  }
+  if (isTimeout(e)) return new HttpError(504, "The AI took too long to read your interview. Your interview is saved: please try again.");
+  if (e instanceof TypeError) return new HttpError(502, "Couldn't reach the AI service. Please try again.");
+  return e;
+}
+
+async function geminiExtract(apiKey: string, system: string, transcript: string, schema: z.ZodType): Promise<unknown> {
+  const ai = new GoogleGenAI({ apiKey });
+  const started = Date.now();
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: `<transcript>\n${transcript}\n</transcript>`,
+        config: {
+          systemInstruction: system,
+          responseMimeType: "application/json",
+          responseJsonSchema: z.toJSONSchema(schema),
+          temperature: 0,
+          maxOutputTokens: 16000,
+          httpOptions: { timeout: Math.min(RETRY.attemptTimeoutMs, RETRY.deadlineMs - (Date.now() - started)) },
+        },
+      });
+      // Not retried: a refusal, truncation or malformed output won't fix itself on a retry of the same input.
+      if (res.promptFeedback?.blockReason) throw new HttpError(502, "The AI declined to process this transcript.");
+      const finish = res.candidates?.[0]?.finishReason;
+      if (finish === FinishReason.MAX_TOKENS) throw new HttpError(502, "The transcript was too long to extract in one pass.");
+      if (finish && finish !== FinishReason.STOP) throw new HttpError(502, "The AI declined to process this transcript.");
       try {
-        const res = await ai.models.generateContent({
-          model: GEMINI_MODEL, // no fallback model: a failure surfaces as an error the client can retry
-          contents: `<transcript>\n${transcript}\n</transcript>`,
-          config: {
-            systemInstruction: system,
-            responseMimeType: "application/json",
-            responseJsonSchema: z.toJSONSchema(schema),
-            temperature: 0,
-            maxOutputTokens: 16000,
-          },
-        });
-        if (res.promptFeedback?.blockReason) throw new HttpError(502, "The AI declined to process this transcript.");
-        const finish = res.candidates?.[0]?.finishReason;
-        if (finish === FinishReason.MAX_TOKENS) throw new HttpError(502, "The transcript was too long to extract in one pass.");
-        if (finish && finish !== FinishReason.STOP) throw new HttpError(502, "The AI declined to process this transcript.");
-        try {
-          return JSON.parse(res.text ?? "");
-        } catch {
-          throw new HttpError(502, "The AI returned an invalid profile. Please retry.");
-        }
-      } catch (e) {
-        if (e instanceof HttpError) throw e;
-        if (e instanceof ApiError) {
-          // Gemini answers a bad key with 400 "API key not valid"; 401/403 for revoked/unauthorized keys.
-          if (e.status === 401 || e.status === 403 || (e.status === 400 && /api key/i.test(e.message))) throw new HttpError(503, "The LLM provider rejected GEMINI_API_KEY.");
-          if (e.status === 429) throw new HttpError(503, "The LLM provider is rate-limiting requests (free-tier quota). Please retry in a minute.");
-          throw new HttpError(502, `The LLM provider returned an error (${e.status}).`);
-        }
-        if (e instanceof TypeError) throw new HttpError(502, "Couldn't reach the LLM provider. Please retry."); // fetch network failure
-        throw e;
+        return JSON.parse(res.text ?? "");
+      } catch {
+        throw new HttpError(502, "The AI returned an invalid profile. Please retry.");
       }
-    },
-  },
-};
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
+      const status = e instanceof ApiError ? e.status : undefined;
+      const transient = status ? TRANSIENT.has(status) : e instanceof TypeError; // TypeError = network failure
+      const delay = backoff(attempt, e);
+      const retry = transient && attempt < RETRY.attempts && Date.now() - started + delay + RETRY.minAttemptMs < RETRY.deadlineMs;
+      // Status and attempt only: SDK messages can echo request content.
+      console.warn(`[gemini] attempt ${attempt} failed: ${status ?? (e instanceof Error ? e.name : typeof e)}${retry ? `; retrying in ${Math.round(delay)}ms` : "; giving up"}`);
+      if (!retry) throw toHttpError(e);
+      await sleep(delay);
+    }
+  }
+}
+
+type Provider = { extract: (system: string, transcript: string, schema?: z.ZodType) => Promise<unknown> };
 
 export function llmProvider(): Provider {
-  const name = (process.env.LLM_PROVIDER || "gemini").toLowerCase();
-  const p = PROVIDERS[name];
-  if (!p) throw new HttpError(503, `LLM_PROVIDER "${name}" isn't supported. Supported: ${Object.keys(PROVIDERS).join(", ")}.`);
-  if (!p.configured()) throw new HttpError(503, `Profile extraction needs an LLM. Set ${p.envHint} on the server (see README). Your transcript is safe: retry once it's set.`);
-  return p;
+  const { apiKey } = geminiConfig();
+  return { extract: (system, transcript, schema = ExtractionSchema) => geminiExtract(apiKey, system, transcript, schema) };
 }
 
 // ---------- Evidence check + mapping onto the app's Profile shape
