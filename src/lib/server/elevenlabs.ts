@@ -88,9 +88,3 @@ export async function getTranscript(cfg: Config, conversationId: unknown): Promi
   return { status: "done", lines };
 }
 
-/** TEMPORARY (WebSocket diagnostic): short-lived signed WebSocket URL for the configured agent. */
-export async function getSignedUrl(cfg: Config): Promise<string> {
-  const data = await get(`/conversation/get-signed-url?agent_id=${encodeURIComponent(cfg.agentId)}`, cfg, "ElevenLabs agent not found. Check ELEVENLABS_AGENT_ID.");
-  if (typeof data?.signed_url !== "string") throw new HttpError(502, "ElevenLabs didn't return a signed URL.");
-  return data.signed_url;
-}
