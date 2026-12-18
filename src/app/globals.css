@@ -1,26 +1,180 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
+  --color-canvas: var(--canvas);
+  --color-ember: var(--ember);
+  --color-ember-foreground: var(--ember-foreground);
+  --color-ember-ink: var(--ember-ink);
+  --color-success: var(--success);
+  --color-success-ink: var(--success-ink);
+  --color-warning: var(--warning);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-display);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* VOXCAREER light: warm paper, charcoal ink, the same ember hue (darker so it reads as text on light). */
+:root {
+  color-scheme: light;
+  --background: oklch(0.982 0.006 82);
+  --foreground: oklch(0.205 0.006 60);
+  --card: oklch(0.997 0.003 85);
+  --card-foreground: oklch(0.205 0.006 60);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.205 0.006 60);
+  --primary: oklch(0.205 0.006 60);
+  --primary-foreground: oklch(0.985 0.005 82);
+  --secondary: oklch(0.948 0.007 78);
+  --secondary-foreground: oklch(0.205 0.006 60);
+  --muted: oklch(0.955 0.006 78);
+  --muted-foreground: oklch(0.47 0.012 65);
+  --accent: oklch(0.94 0.008 75);
+  --accent-foreground: oklch(0.205 0.006 60);
+  --ember: oklch(0.565 0.18 42);
+  --ember-foreground: oklch(0.99 0.004 80);
+  --ember-ink: oklch(0.5 0.16 40); /* ember text on ember-tinted fills */
+  --success: oklch(0.52 0.13 155);
+  --success-ink: oklch(0.44 0.11 155); /* success text on success-tinted fills */
+  --warning: oklch(0.45 0.11 65);
+  --destructive: oklch(0.55 0.2 25);
+  --border: oklch(0.25 0.012 60 / 11%);
+  --input: oklch(0.25 0.012 60 / 17%);
+  --ring: oklch(0.565 0.18 42 / 60%);
+  --chart-1: oklch(0.565 0.18 42);
+  --chart-2: oklch(0.52 0.13 155);
+  --chart-3: oklch(0.55 0.12 250);
+  --chart-4: oklch(0.45 0.11 65);
+  --chart-5: oklch(0.55 0.01 70);
+  --radius: 0.75rem;
+  --sidebar: oklch(0.975 0.006 80);
+  --sidebar-foreground: oklch(0.205 0.006 60);
+  --sidebar-primary: oklch(0.565 0.18 42);
+  --sidebar-primary-foreground: oklch(0.99 0.004 80);
+  --sidebar-accent: oklch(0.94 0.008 75);
+  --sidebar-accent-foreground: oklch(0.205 0.006 60);
+  --sidebar-border: oklch(0.25 0.012 60 / 11%);
+  --sidebar-ring: oklch(0.565 0.18 42 / 60%);
+  --canvas: oklch(0.935 0.008 75);
+  --grain-dot: oklch(0.25 0.01 60 / 7%);
+  --paper-shadow: 0 1px 2px oklch(0.25 0.01 60 / 8%), 0 20px 40px -16px oklch(0.25 0.01 60 / 22%);
+}
+
+/* VOXCAREER dark (default): warm charcoal, warm white type, restrained ember accent */
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.155 0.004 60);
+  --foreground: oklch(0.96 0.008 80);
+  --card: oklch(0.185 0.004 60);
+  --card-foreground: oklch(0.96 0.008 80);
+  --popover: oklch(0.2 0.004 60);
+  --popover-foreground: oklch(0.96 0.008 80);
+  --primary: oklch(0.96 0.008 80);
+  --primary-foreground: oklch(0.17 0.004 60);
+  --secondary: oklch(0.235 0.004 60);
+  --secondary-foreground: oklch(0.96 0.008 80);
+  --muted: oklch(0.225 0.004 60);
+  --muted-foreground: oklch(0.68 0.01 70);
+  --accent: oklch(0.25 0.006 60);
+  --accent-foreground: oklch(0.96 0.008 80);
+  --ember: oklch(0.71 0.165 48);
+  --ember-foreground: oklch(0.18 0.02 48);
+  --ember-ink: var(--ember);
+  --success: oklch(0.74 0.13 155);
+  --success-ink: var(--success);
+  --warning: oklch(0.8 0.13 85);
+  --destructive: oklch(0.68 0.19 25);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.71 0.165 48 / 70%);
+  --chart-1: oklch(0.71 0.165 48);
+  --chart-2: oklch(0.74 0.13 155);
+  --chart-3: oklch(0.7 0.1 250);
+  --chart-4: oklch(0.8 0.13 85);
+  --chart-5: oklch(0.6 0.01 70);
+  --radius: 0.75rem;
+  --sidebar: oklch(0.17 0.004 60);
+  --sidebar-foreground: oklch(0.96 0.008 80);
+  --sidebar-primary: oklch(0.71 0.165 48);
+  --sidebar-primary-foreground: oklch(0.18 0.02 48);
+  --sidebar-accent: oklch(0.25 0.006 60);
+  --sidebar-accent-foreground: oklch(0.96 0.008 80);
+  --sidebar-border: oklch(1 0 0 / 9%);
+  --sidebar-ring: oklch(0.71 0.165 48 / 70%);
+  --canvas: oklch(0.2 0.004 60);
+  --grain-dot: oklch(1 0 0 / 3.5%);
+  --paper-shadow: 0 25px 50px -12px oklch(0 0 0 / 40%);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+  html {
+    @apply font-sans;
   }
 }
+@layer base {
+  ::selection { background: color-mix(in oklch, var(--ember) 30%, transparent); }
+  h1, h2, h3 { letter-spacing: -0.025em; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+}
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.grain {
+  background-image: radial-gradient(var(--grain-dot) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+@media print {
+  /* One white A4 page: the resume is a fixed A4 box, so clip the (hidden) app layout instead of letting it spill onto page 2. */
+  html, body { background: #fff !important; height: 297mm; overflow: hidden; }
+  body * { visibility: hidden; }
+  #resume-print, #resume-print * { visibility: visible; }
+  #resume-print { position: absolute; inset: 0; box-shadow: none !important; border: 0 !important; }
+  @page { margin: 0; size: A4; }
 }
