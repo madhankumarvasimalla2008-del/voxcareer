@@ -9,11 +9,14 @@
     "lint": "eslint",
     "check:extraction": "jiti scripts/check-extraction.ts",
     "check:gemini": "jiti scripts/check-gemini.ts",
+    "check:translation-live": "jiti scripts/check-translation-live.ts",
     "check:matching": "jiti scripts/check-matching.ts",
     "check:profile-update": "jiti scripts/check-profile-update.ts",
     "check:session-context": "jiti scripts/check-session-context.ts",
     "check:job-search": "jiti scripts/check-job-search.ts",
-    "check:profile-route": "jiti scripts/check-profile-route.ts"
+    "check:profile-route": "jiti scripts/check-profile-route.ts",
+    "check:resume-translation": "jiti scripts/check-resume-translation.ts",
+    "test:resume-lang": "node scripts/test/resume-lang.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

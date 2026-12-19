@@ -16,7 +16,7 @@ import { contextFor } from "@/lib/voice/session-context";
 import { cn } from "@/lib/utils";
 import type { SessionStatus, TranscriptLine, VoiceEvent, VoiceSession } from "@/lib/voice/types";
 import { useLiveVoice } from "@/lib/voice/use-live-voice";
-import { demoProfile, endVoiceSession, extractLiveProfile, startVoiceSession } from "@/lib/voice/voice-service";
+import { demoProfile, endVoiceSession, ExtractionError, extractLiveProfile, startVoiceSession } from "@/lib/voice/voice-service";
 import { acceptLiveProfile } from "@/lib/persist";
 
 const UPDATE_STEPS = ["Retrieving your transcript from ElevenLabs", "Finding what's new in your own words", "Comparing it with your saved profile", "Preparing changes for you to check"];
@@ -120,6 +120,7 @@ function InterviewWorkspace() {
       toast.success("Profile built from your interview. Review what Vox found.");
       router.push("/profile");
     } catch (e) {
+      if (e instanceof ExtractionError && e.transcript) update({ pendingTranscript: e.transcript });
       setGenStep(-1);
       setStatus("idle");
       setError(e instanceof Error ? e.message : "Something went wrong generating your profile.");

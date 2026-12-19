@@ -76,6 +76,12 @@ export async function extractProfileUpdate(conversationId: string, focus: Focus,
   return postProfile({ conversationId, mode: "update", focus, existing });
 }
 
+export class ExtractionError extends Error {
+  constructor(message: string, readonly transcript: TranscriptLine[] | null) {
+    super(message);
+  }
+}
+
 async function postProfile<T>(payload: object): Promise<T> {
   for (let attempt = 0; attempt < 20; attempt++) {
     let res: Response | null = null;
@@ -93,7 +99,8 @@ async function postProfile<T>(payload: object): Promise<T> {
       continue;
     }
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(data?.error ?? "Profile extraction failed.");
+    // The server returns the transcript with extraction errors so it's never lost when every AI provider fails.
+    if (!res.ok) throw new ExtractionError(data?.error ?? "Profile extraction failed.", Array.isArray(data?.transcript) ? data.transcript : null);
     return data;
   }
   throw new Error("ElevenLabs is still processing your transcript. Your interview is saved, so retry in a minute.");

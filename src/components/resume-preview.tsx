@@ -1,27 +1,33 @@
+import { RESUME_LABELS, type SectionLabels } from "@/features/resume-i18n/translate";
 import type { Profile, TemplateId } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type SectionKey = "summary" | "experience" | "education" | "projects" | "skills" | "achievements" | "certifications";
 
 /** Printable A4 resume. Pure render: everything comes from props, so the preview is always live. */
-export function ResumePreview({ profile, template, visible }: { profile: Profile; template: TemplateId; visible: Record<SectionKey, boolean> }) {
+/** `labels`/`lang`: section headings and document language for the resume language switcher (default English). */
+export function ResumePreview({ profile, template, visible, labels = RESUME_LABELS.en, lang }: { profile: Profile; template: TemplateId; visible: Record<SectionKey, boolean>; labels?: SectionLabels; lang?: string }) {
   const { personal: p } = profile;
   const contact = [p.email, p.phone, p.location].filter(Boolean);
   const accent = template === "modern" ? "#c2410c" : "#111";
+  const indic = lang === "te" || lang === "hi"; // letter-spacing breaks Telugu/Devanagari letter clusters
 
   const h = (children: string) => (
     <h3 className={cn("mb-2 mt-5 first:mt-0",
-      template === "classic" && "border-b border-neutral-300 pb-1 font-heading text-[15px] tracking-wide",
-      template === "modern" && "text-[10px] font-semibold uppercase tracking-[0.18em]",
-      template === "minimal" && "text-[10px] font-medium uppercase tracking-[0.22em] text-neutral-400")}
+      template === "classic" && "border-b border-neutral-300 pb-1 font-heading text-[15px]",
+      template === "classic" && !indic && "tracking-wide",
+      template === "modern" && "text-[10px] font-semibold uppercase",
+      template === "modern" && !indic && "tracking-[0.18em]",
+      template === "minimal" && "text-[10px] font-medium uppercase text-neutral-400",
+      template === "minimal" && !indic && "tracking-[0.22em]")}
       style={template === "modern" ? { color: accent } : undefined}>{children}</h3>
   );
 
   const main = (
     <>
-      {visible.summary && p.summary && (<>{h("Profile")}<p className="text-[11.5px] leading-relaxed text-neutral-700">{p.summary}</p></>)}
+      {visible.summary && p.summary && (<>{h(labels.profile)}<p className="text-[11.5px] leading-relaxed text-neutral-700">{p.summary}</p></>)}
       {visible.experience && profile.experience.length > 0 && (<>
-        {h("Experience")}
+        {h(labels.experience)}
         {profile.experience.map((e) => (
           <div key={e.id} className="mb-3">
             <div className="flex items-baseline justify-between gap-3">
@@ -35,7 +41,7 @@ export function ResumePreview({ profile, template, visible }: { profile: Profile
         ))}
       </>)}
       {visible.projects && profile.projects.length > 0 && (<>
-        {h("Projects")}
+        {h(labels.projects)}
         {profile.projects.map((x) => (
           <div key={x.id} className="mb-2.5">
             <p className="text-[12.5px] font-semibold">{x.name} {x.tech && <span className="font-normal text-neutral-500">· {x.tech}</span>}</p>
@@ -44,7 +50,7 @@ export function ResumePreview({ profile, template, visible }: { profile: Profile
         ))}
       </>)}
       {visible.education && profile.education.length > 0 && (<>
-        {h("Education")}
+        {h(labels.education)}
         {profile.education.map((e) => (
           <div key={e.id} className="mb-2">
             <div className="flex items-baseline justify-between gap-3">
@@ -61,7 +67,7 @@ export function ResumePreview({ profile, template, visible }: { profile: Profile
   const side = (
     <>
       {visible.skills && profile.skills.length > 0 && (<>
-        {h("Skills")}
+        {h(labels.skills)}
         {template === "modern" ? (
           <ul className="space-y-1.5">
             {profile.skills.map((s) => (
@@ -76,7 +82,7 @@ export function ResumePreview({ profile, template, visible }: { profile: Profile
         )}
       </>)}
       {visible.achievements && profile.achievements.length > 0 && (<>
-        {h("Achievements")}
+        {h(labels.achievements)}
         {profile.achievements.map((a) => (
           <div key={a.id} className="mb-2">
             <p className="text-[11.5px] font-semibold leading-snug">{a.title}</p>
@@ -85,7 +91,7 @@ export function ResumePreview({ profile, template, visible }: { profile: Profile
         ))}
       </>)}
       {visible.certifications && profile.certifications.length > 0 && (<>
-        {h("Certifications")}
+        {h(labels.certifications)}
         {profile.certifications.map((c) => (
           <div key={c.id} className="mb-2">
             <p className="text-[11.5px] font-semibold leading-snug">{c.name}</p>
@@ -97,14 +103,14 @@ export function ResumePreview({ profile, template, visible }: { profile: Profile
   );
 
   return (
-    <div id="resume-print" className="aspect-[210/297] w-full overflow-hidden bg-white font-sans text-neutral-900 shadow-[var(--paper-shadow)]">
+    <div id="resume-print" lang={lang} className="aspect-[210/297] w-full overflow-hidden bg-white font-sans text-neutral-900 shadow-[var(--paper-shadow)]">
       {template === "modern" ? (
         <div className="grid h-full grid-cols-[34%_1fr]">
           <div className="bg-[#faf6f1] p-[7%]">
             <div className="mb-4 grid size-12 place-items-center rounded-full text-base font-semibold text-white" style={{ background: accent }}>
               {p.name.split(" ").map((s) => s[0]).join("").slice(0, 2)}
             </div>
-            {contact.length > 0 && h("Contact")}
+            {contact.length > 0 && h(labels.contact)}
             {contact.map((c) => <p key={c} className="break-words text-[11px] leading-relaxed text-neutral-700">{c}</p>)}
             <div className="mt-2">{side}</div>
           </div>

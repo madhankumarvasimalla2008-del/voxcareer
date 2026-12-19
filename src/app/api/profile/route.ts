@@ -6,13 +6,13 @@ import { assertSameOrigin, elevenLabsConfig, errorResponse, getTranscript, HttpE
 import { extractProfile, extractProfileUpdate } from "@/lib/server/extract-profile";
 import { isFocus, type ExistingRef } from "@/features/profile-update/fields";
 
-export const maxDuration = 120; // ElevenLabs ≤15s + Gemini retry budget ≤95s (see RETRY in extract-profile)
+export const maxDuration = 120; // ElevenLabs ≤15s + LLM budget ≤95s, Gemini and OpenRouter fallback included (see RETRY in extract-profile)
 
-type Result = { status: 202 | 200; body: object };
+type Result = { status: number; body: object };
 
 /**
  * Identical requests already running on this instance share one extraction (double-clicks, client
- * retries after a dropped connection), so a duplicate never costs a second Gemini call.
+ * retries after a dropped connection), so a duplicate never costs a second LLM call.
  * ponytail: per-instance only; a shared store (KV/DB) would dedupe across instances.
  */
 const inflight = new Map<string, Promise<Result>>();
@@ -45,16 +45,22 @@ async function run(cfg: NonNullable<ReturnType<typeof elevenLabsConfig>>, body: 
     throw new HttpError(422, "The transcript has no answers from you, so there's nothing to build a profile from. Try the interview again.");
   }
 
-  // Update mode ("Tell Vox"): extract only new facts/corrections. The client merges after the user confirms.
-  if (body?.mode === "update") {
-    const existing = parseExisting(body.existing);
-    const focus = isFocus(body.focus) ? body.focus : "skill";
-    const update = await extractProfileUpdate(lines, focus, existing);
-    return { status: 200, body: { status, update, transcript: lines } };
-  }
+  try {
+    // Update mode ("Tell Vox"): extract only new facts/corrections. The client merges after the user confirms.
+    if (body?.mode === "update") {
+      const existing = parseExisting(body.existing);
+      const focus = isFocus(body.focus) ? body.focus : "skill";
+      const update = await extractProfileUpdate(lines, focus, existing);
+      return { status: 200, body: { status, update, transcript: lines } };
+    }
 
-  const profile = await extractProfile(lines);
-  return { status: 200, body: { status, profile, transcript: lines } };
+    const profile = await extractProfile(lines);
+    return { status: 200, body: { status, profile, transcript: lines } };
+  } catch (e) {
+    // Every LLM provider failed: the error goes back with the transcript, so the client keeps the user's words.
+    const res = errorResponse(e, "api/profile");
+    return { status: res.status, body: { ...(await res.json()), transcript: lines } };
+  }
 }
 
 const SECTIONS = new Set(["personal", "skills", "experience", "education", "projects", "achievements", "certifications", "interests"]);

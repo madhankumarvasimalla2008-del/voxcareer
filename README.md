@@ -22,7 +22,8 @@ Copy `.env.example` to `.env.local` and set:
 | `ELEVENLABS_API_KEY` | live interviews | Server-only. Needs Conversational AI access (read conversations + create conversation tokens). |
 | `ELEVENLABS_AGENT_ID` | live interviews | The agent Vox runs on. Set both ElevenLabs vars or neither: half-configured is an error, not a silent demo. |
 | `GEMINI_API_KEY` | profile extraction | Server-only ([get one](https://aistudio.google.com/apikey)). Without it, live interviews still work, but profile extraction returns a clear error and keeps the conversation ID so you can retry. |
-| `LLM_PROVIDER` | optional | Defaults to `gemini`, the only provider implemented (model `gemini-3.8-flash`, via `@google/genai`). No fallback model. |
+| `LLM_PROVIDER` | optional | Unset or exactly `gemini` (model `gemini-3.8-flash`, via `@google/genai`). Gemini is always the primary provider. |
+| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | optional fallback | Set both or neither. Used only when Gemini is overloaded, rate-limited, down or times out (after its own retries), never for a bad key or malformed request. The model must support structured outputs. OpenRouter forwards prompts to that model's provider: synthetic data only, like the free Gemini tier. |
 
 > [!WARNING]
 > **Free-tier Gemini is for synthetic/demo candidate data only.** Prompts sent through the unpaid Gemini API may be used by Google to improve its products. Do not run real candidates' interviews (names, employers, education, any personal information) through this configuration. Use a paid Gemini tier, with terms that cover personal data, before real users.
@@ -51,11 +52,15 @@ If extraction fails (no LLM key, rate limit, network), the conversation ID is sa
 
 - API keys stay on the server. Routes return only a token or a profile.
 - VOXCAREER has no user accounts yet, so the API routes accept **same-origin browser requests only** (`src/lib/server/elevenlabs.ts`, `assertSameOrigin`). Add a real session check there when accounts exist. Conversation IDs are unguessable and limited to your agent.
-- Logs record error types only, never transcripts, quotes or keys.
+- Logs record the LLM provider, attempt number and HTTP status only, never transcripts, quotes or keys.
 
-### Adding another LLM provider
+### LLM providers and failures
 
-Add an entry to `PROVIDERS` in `src/lib/server/extract-profile.ts` (`configured`, `envHint`, `extract`) and select it with `LLM_PROVIDER`. The schema and evidence check are shared.
+`src/lib/server/extract-profile.ts`: Gemini retries 429/5xx with jittered backoff, then (if configured) OpenRouter takes over within the same 95s budget. Both outputs go through the same schema validation and evidence check. If every provider fails, the API returns a sanitized error together with the transcript, and the client keeps it (`pendingTranscript`) plus the conversation ID for a retry. An empty extraction is rejected (422) instead of replacing a saved profile.
+
+### Resume language switcher
+
+The resume builder shows the resume in English, తెలుగు, हिन्दी or the original language (`src/features/resume-i18n/`). Text is translated by `POST /api/resume/translate` through the same providers as extraction (Gemini, then the optional OpenRouter fallback); email and phone are never sent. Each translated item must keep every number of its source and add none, or it stays in the original language with a notice. Translations are cached per source text in `resumeTranslations`, separate from the profile, so switching languages or re-rendering never re-translates and the original profile and transcript are never changed. Download PDF prints the selected language and refuses while a translation is missing or failed. Same synthetic-data-only rule as extraction.
 
 ### Checks
 
@@ -63,6 +68,8 @@ Add an entry to `PROVIDERS` in `src/lib/server/extract-profile.ts` (`configured`
 npm run lint
 npx tsc --noEmit
 npm run check:extraction   # offline: evidence guard + mapping, no keys needed
+npm run check:profile-route # offline: /api/profile with mocked ElevenLabs, Gemini and OpenRouter (retries, fallback, errors)
+npm run check:resume-translation # offline: translation rules + /api/resume/translate with mocked providers
 npm run check:gemini       # live Gemini call on a synthetic transcript; skipped without GEMINI_API_KEY
 npm run build
 ```

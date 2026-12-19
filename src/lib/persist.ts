@@ -17,5 +17,5 @@ export function saveState(storage: Pick<Storage, "setItem">, key: string, state:
  * response (second tab, late retry) is ignored, so it can't overwrite a profile the user has since reviewed.
  */
 export function acceptLiveProfile(s: { pendingConversationId: string | null }, conversationId: string, profile: Profile, transcript: TranscriptLine[]) {
-  return s.pendingConversationId === conversationId ? { profile, transcript, pendingConversationId: null } : {};
+  return s.pendingConversationId === conversationId ? { profile, transcript, pendingConversationId: null, pendingTranscript: null } : {};
 }

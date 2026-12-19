@@ -1,7 +1,7 @@
 "use client";
 
 import { useCareer } from "@/lib/store";
-import { extractProfileUpdate } from "@/lib/voice/voice-service";
+import { ExtractionError, extractProfileUpdate } from "@/lib/voice/voice-service";
 import type { Focus } from "./fields";
 import { applyDecisions, existingRefs, needsDecision, propose, type Decision, type PendingUpdate } from "./merge";
 
@@ -28,6 +28,7 @@ export function useProfileUpdate() {
       return "review";
     } catch (e) {
       const error = e instanceof Error ? e.message : "Couldn't process your talk with Vox.";
+      if (e instanceof ExtractionError && e.transcript) update({ pendingTranscript: e.transcript });
       settle({ conversationId, focus, status: "failed", error, proposals: [], decisions: {} });
       return "failed";
     }

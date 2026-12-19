@@ -8,6 +8,7 @@ import { LIST_SECTIONS, type Prefs, type Profile, type TemplateId } from "./type
 import type { TranscriptLine } from "./voice/types";
 import type { FindWorkPrefs, JobApplication, JobListing, JobPrefs, JobReport } from "@/features/jobs/types";
 import type { PendingUpdate, ProfileUndo } from "@/features/profile-update/merge";
+import type { ResumeLang, TargetLang, TranslationCache } from "@/features/resume-i18n/translate";
 
 type State = {
   prefs: Prefs;
@@ -16,6 +17,8 @@ type State = {
   transcript: TranscriptLine[];
   /** Last live ElevenLabs conversation whose profile hasn't been extracted yet (lets the user retry). */
   pendingConversationId: string | null;
+  /** Transcript of the last talk whose extraction failed on every AI provider: kept so the user's words aren't lost. */
+  pendingTranscript: TranscriptLine[] | null;
   /** Jobs module (demo, stored on this device only). */
   savedJobs: string[];
   applications: JobApplication[];
@@ -27,6 +30,9 @@ type State = {
   profileUpdate: PendingUpdate | null;
   /** Snapshot taken right before the last confirmed update, for one-step undo. */
   profileUndo: ProfileUndo | null;
+  /** Resume language switcher. Translations are kept apart from `profile`, which is never overwritten by them. */
+  resumeLang: ResumeLang;
+  resumeTranslations: Partial<Record<TargetLang, TranslationCache>>;
 };
 
 const DEFAULT: State = {
@@ -35,6 +41,7 @@ const DEFAULT: State = {
   template: "modern",
   transcript: [],
   pendingConversationId: null,
+  pendingTranscript: null,
   savedJobs: [],
   applications: [],
   employerJobs: [],
@@ -43,6 +50,8 @@ const DEFAULT: State = {
   jobReports: [],
   profileUpdate: null,
   profileUndo: null,
+  resumeLang: "original",
+  resumeTranslations: {},
 };
 
 const KEY = "voxcareer:v1";

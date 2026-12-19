@@ -1,5 +1,5 @@
 // Run: npm run check:profile-route. Drives the real POST /api/profile handler with a stubbed fetch that plays
-// ElevenLabs and Gemini (exact wire formats the @google/genai SDK parses). No network, no real keys, fictional data only.
+// ElevenLabs, Gemini (exact wire formats the @google/genai SDK parses) and the OpenRouter fallback. No network, no real keys, fictional data only.
 import assert from "node:assert/strict";
 import path from "node:path";
 import { createJiti } from "jiti";
@@ -18,12 +18,16 @@ const jiti = createJiti(import.meta.url, {
   },
 });
 const { POST } = await jiti.import<typeof import("../src/app/api/profile/route")>("../src/app/api/profile/route.ts");
-const { RETRY, GEMINI_MODEL, geminiConfig } = await jiti.import<typeof import("../src/lib/server/extract-profile")>(src("lib/server/extract-profile.ts"));
+const { RETRY, GEMINI_MODEL, geminiConfig, openRouterConfig, OPENROUTER_URL } = await jiti.import<typeof import("../src/lib/server/extract-profile")>(src("lib/server/extract-profile.ts"));
 const { HttpError } = await jiti.import<typeof import("../src/lib/server/elevenlabs")>(src("lib/server/elevenlabs.ts"));
 
 const FAKE_GEMINI_KEY = "fake-gemini-key-for-tests";
 Object.assign(process.env, { ELEVENLABS_API_KEY: "fake-el-key", ELEVENLABS_AGENT_ID: "agent_test", GEMINI_API_KEY: FAKE_GEMINI_KEY });
 delete process.env.LLM_PROVIDER;
+// Production budget, checked before the test overrides below: Gemini ~62s, OpenRouter fallback gets the rest of 95s.
+assert.equal(RETRY.deadlineMs, 95_000, "total LLM budget");
+assert.equal(Math.round(RETRY.deadlineMs * RETRY.geminiShare), 61_750, "Gemini share with fallback configured");
+assert.ok(RETRY.deadlineMs * (1 - RETRY.geminiShare) >= 2 * RETRY.minAttemptMs, "fallback keeps room for an attempt");
 Object.assign(RETRY, { baseDelayMs: 5, maxDelayMs: 20, minAttemptMs: 0 });
 
 // ---------- Fictional transcript + a schema-valid Gemini extraction of it
@@ -51,7 +55,8 @@ const EXTRACTION = {
 type Reply = () => Response | Promise<Response>;
 let elReply: Reply;
 let geminiReplies: Reply[];
-const calls = { el: 0, gemini: 0, geminiUrls: [] as string[] };
+let orReplies: Reply[] = [];
+const calls = { el: 0, gemini: 0, geminiUrls: [] as string[], or: 0, orRequests: [] as { auth: string | null; body: Record<string, unknown> }[] };
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const conversation = (over: object = {}) => () => json(200, { agent_id: "agent_test", status: "done", transcript: turns, ...over });
@@ -71,6 +76,13 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     assert.ok(next, `unexpected extra Gemini call #${calls.gemini}`);
     return next();
   }
+  if (url === OPENROUTER_URL) {
+    calls.or++;
+    calls.orRequests.push({ auth: new Headers(init?.headers).get("authorization"), body: JSON.parse(String(init?.body)) });
+    const next = orReplies.shift();
+    assert.ok(next, `unexpected extra OpenRouter call #${calls.or}`);
+    return next();
+  }
   throw new Error("unexpected fetch");
 }) as typeof fetch;
 
@@ -87,12 +99,30 @@ async function post(body: unknown) {
   return { status: res.status, data: await res.json() };
 }
 
-function scenario(el: Reply, gemini: Reply[]) {
+function scenario(el: Reply, gemini: Reply[], openrouter: Reply[] = []) {
   elReply = el;
   geminiReplies = [...gemini];
-  calls.el = calls.gemini = 0;
+  orReplies = [...openrouter];
+  calls.el = calls.gemini = calls.or = 0;
   calls.geminiUrls = [];
+  calls.orRequests = [];
 }
+
+// OpenRouter wire format (OpenAI-compatible chat completions).
+const FAKE_OR_KEY = "fake-openrouter-key-for-tests";
+const OR_MODEL = "example-provider/example-model";
+const orOk = (content = JSON.stringify(EXTRACTION)) => () => json(200, { id: "gen-1", choices: [{ finish_reason: "stop", message: { role: "assistant", content } }] });
+const orErr = (code: number, message = "error") => () => json(code, { error: { code, message } });
+async function withFallback(fn: () => Promise<void>) {
+  Object.assign(process.env, { OPENROUTER_API_KEY: FAKE_OR_KEY, OPENROUTER_MODEL: OR_MODEL });
+  try {
+    await fn();
+  } finally {
+    delete process.env.OPENROUTER_API_KEY;
+    delete process.env.OPENROUTER_MODEL;
+  }
+}
+const gemini503s = () => Array.from({ length: RETRY.attempts }, () => overloaded);
 
 const results: string[] = [];
 async function test(name: string, fn: () => Promise<void> | void) {
@@ -290,10 +320,160 @@ await test("config error reaches the client before any Gemini call", async () =>
   assert.match(data.error, /exactly: gemini/);
 });
 
+// ---------- OpenRouter fallback
+await test("fallback configured: Gemini success never calls OpenRouter", () => withFallback(async () => {
+  scenario(conversation(), [geminiOk()]);
+  const { status, data } = await post({ conversationId: "fb_gemini_ok" });
+  assert.equal(status, 200);
+  assert.equal(calls.or, 0);
+  assert.equal(data.profile.personal.name, SECRET_PHRASE);
+}));
+
+await test("Gemini 503 followed by OpenRouter success", () => withFallback(async () => {
+  scenario(conversation(), gemini503s(), [orOk()]);
+  const { status, data } = await post({ conversationId: "fb_503_ok" });
+  assert.equal(status, 200);
+  assert.equal(calls.gemini, RETRY.attempts, "Gemini retried first");
+  assert.equal(calls.or, 1);
+  const req = calls.orRequests[0];
+  assert.equal(req.auth, `Bearer ${FAKE_OR_KEY}`);
+  assert.equal(req.body.model, OR_MODEL);
+  const rf = req.body.response_format as { type: string; json_schema: { strict: boolean; schema: Record<string, unknown> } };
+  assert.equal(rf.type, "json_schema");
+  assert.equal(rf.json_schema.strict, true, "same profile schema, enforced");
+  assert.ok(!("$schema" in rf.json_schema.schema));
+  assert.deepEqual(req.body.provider, { require_parameters: true });
+  // Same validation rules as Gemini output.
+  const p: Profile = data.profile;
+  assert.equal(p.personal.evidence?.name?.evidence_status, "explicitly_stated");
+  assert.equal(p.experience[0].evidence?.source_quote, "I fixed bicycles at Wheelwright Demo Co for three years");
+  assert.equal(p.experience[0].evidence?.confidence, 0.9);
+  assert.equal(p.skills[0].evidence?.evidence_status, "unconfirmed", "unsupported quote downgraded for the fallback too");
+  assert.ok([p.personal, ...p.experience, ...p.skills].every((i) => !i.confirmed));
+}));
+
+await test("Gemini 429 and timeout also fall back", () => withFallback(async () => {
+  const limited = geminiErr(429, "RESOURCE_EXHAUSTED", "Quota exceeded.", [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "3600s" }]);
+  scenario(conversation(), [limited], [orOk()]);
+  assert.equal((await post({ conversationId: "fb_429" })).status, 200);
+  assert.equal(calls.or, 1);
+
+  const saved = { ...RETRY };
+  Object.assign(RETRY, { attemptTimeoutMs: 30 });
+  pendingAbort = (signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+  const keepAlive = setInterval(() => {}, 1000);
+  scenario(conversation(), [], [orOk()]);
+  const { status } = await post({ conversationId: "fb_timeout" });
+  clearInterval(keepAlive);
+  pendingAbort = null;
+  Object.assign(RETRY, saved);
+  assert.equal(status, 200);
+  assert.equal(calls.gemini, 1, "a timeout isn't retried on Gemini");
+  assert.equal(calls.or, 1);
+}));
+
+await test("both providers failing: sanitized 503, transcript preserved", () => withFallback(async () => {
+  scenario(conversation(), gemini503s(), [orErr(503), orErr(502)]);
+  const { status, data } = await post({ conversationId: "fb_both" });
+  assert.equal(status, 503);
+  assert.equal(calls.or, RETRY.fallbackAttempts);
+  assert.match(data.error, /Both AI services are temporarily unavailable/);
+  assert.equal(data.profile, undefined);
+  assert.deepEqual(data.transcript.map((l: { text: string }) => l.text), turns.map((t) => t.message), "user's words come back with the error");
+}));
+
+await test("invalid OpenRouter credentials: not retried, clear message", () => withFallback(async () => {
+  scenario(conversation(), gemini503s(), [orErr(401, "No auth credentials found")]);
+  const { status, data } = await post({ conversationId: "fb_401" });
+  assert.equal(status, 503);
+  assert.equal(calls.or, 1);
+  assert.match(data.error, /backup AI provider rejected OPENROUTER_API_KEY/);
+  assert.ok(!data.error.includes(FAKE_OR_KEY));
+  assert.ok(Array.isArray(data.transcript));
+
+  scenario(conversation(), gemini503s(), [orErr(402, "Insufficient credits")]);
+  const credits = await post({ conversationId: "fb_402" });
+  assert.equal(credits.status, 503);
+  assert.equal(calls.or, 1);
+  assert.match(credits.data.error, /no credits/);
+}));
+
+await test("invalid structured output: rejected, never passed through", () => withFallback(async () => {
+  scenario(conversation(), gemini503s(), [orOk(JSON.stringify({ ...EXTRACTION, technical_skills: [{ value: 42 }] }))]);
+  const schemaBad = await post({ conversationId: "fb_schema" });
+  assert.equal(schemaBad.status, 502);
+  assert.equal(schemaBad.data.profile, undefined);
+  assert.equal(calls.or, 1, "output errors aren't retried");
+
+  scenario(conversation(), gemini503s(), [orOk("Sure! Here is the profile: {")]);
+  assert.equal((await post({ conversationId: "fb_notjson" })).status, 502);
+
+  scenario(conversation(), gemini503s(), [orOk("```json\n" + JSON.stringify(EXTRACTION) + "\n```")]);
+  assert.equal((await post({ conversationId: "fb_fenced" })).status, 200, "fenced JSON is still the same validated schema");
+
+  scenario(conversation(), [geminiOk("{ not json")], [orOk()]);
+  assert.equal((await post({ conversationId: "fb_gemini_badjson" })).status, 502);
+  assert.equal(calls.or, 0, "Gemini output errors don't trigger the fallback");
+}));
+
+await test("no fallback for Gemini key, model or malformed-request errors", () => withFallback(async () => {
+  for (const [code, st, msg] of [[400, "INVALID_ARGUMENT", "API key not valid."], [404, "NOT_FOUND", "model not found"], [400, "INVALID_ARGUMENT", "Request contains an invalid argument."]] as const) {
+    scenario(conversation(), [geminiErr(code, st, msg)], [orOk()]);
+    const { status } = await post({ conversationId: `fb_nofb_${code}` });
+    assert.ok(status === 503 || status === 502);
+    assert.equal(calls.or, 0, msg);
+  }
+  // Provider-side refusal (region/billing) is the provider's problem, so it does fall back.
+  scenario(conversation(), [geminiErr(400, "FAILED_PRECONDITION", "User location is not supported for the API use.")], [orOk()]);
+  assert.equal((await post({ conversationId: "fb_region" })).status, 200);
+  assert.equal(calls.or, 1);
+}));
+
+await test("OpenRouter upstream error inside a 200 is retried", () => withFallback(async () => {
+  scenario(conversation(), gemini503s(), [() => json(200, { error: { code: 503, message: "upstream overloaded" } }), orOk()]);
+  assert.equal((await post({ conversationId: "fb_200err" })).status, 200);
+  assert.equal(calls.or, 2);
+}));
+
+await test("duplicate requests with fallback: one extraction", () => withFallback(async () => {
+  scenario(conversation(), gemini503s(), [orOk()]);
+  const [a, b] = await Promise.all([post({ conversationId: "fb_dup" }), post({ conversationId: "fb_dup" })]);
+  assert.equal(a.status, 200);
+  assert.equal(b.status, 200);
+  assert.equal(calls.el, 1);
+  assert.equal(calls.gemini, RETRY.attempts);
+  assert.equal(calls.or, 1, "one fallback call, not two");
+}));
+
+await test("empty extraction never replaces a profile", async () => {
+  const empty = { ...EXTRACTION, full_name: null, professional_headline: null, work_experience: [], technical_skills: [] };
+  scenario(conversation(), [geminiOk(JSON.stringify(empty))]);
+  const { status, data } = await post({ conversationId: "empty_profile" });
+  assert.equal(status, 422);
+  assert.equal(data.profile, undefined);
+  assert.ok(Array.isArray(data.transcript));
+});
+
+await test("OpenRouter config validation", async () => {
+  assert.equal(openRouterConfig({}), null, "optional");
+  assert.deepEqual(openRouterConfig({ OPENROUTER_API_KEY: "k", OPENROUTER_MODEL: "a/b-1.5:free" }), { apiKey: "k", model: "a/b-1.5:free" });
+  assert.throws(() => openRouterConfig({ OPENROUTER_API_KEY: "k" }), /half-configured/);
+  assert.throws(() => openRouterConfig({ OPENROUTER_MODEL: "a/b" }), /half-configured/);
+  assert.throws(() => openRouterConfig({ OPENROUTER_API_KEY: '"k"', OPENROUTER_MODEL: "a/b" }), /spaces, line breaks or quotes/);
+  for (const bad of ["gpt", " a/b", '"a/b"']) assert.throws(() => openRouterConfig({ OPENROUTER_API_KEY: "k", OPENROUTER_MODEL: bad }), /model ID/);
+  process.env.OPENROUTER_API_KEY = FAKE_OR_KEY;
+  scenario(conversation(), []);
+  const { status } = await post({ conversationId: "fb_half" });
+  delete process.env.OPENROUTER_API_KEY;
+  assert.equal(status, 503);
+  assert.equal(calls.gemini + calls.or, 0, "reported before any LLM call");
+});
+
 await test("logs carry no key, transcript or candidate data", () => {
   const all = logs.join("\n");
-  assert.ok(logs.some((l) => l.includes("[gemini] attempt 1 failed: 503")), "status codes are logged for diagnosis");
-  for (const secret of [FAKE_GEMINI_KEY, "fake-el-key", SECRET_PHRASE, "Wheelwright", "bicycles"]) assert.ok(!all.includes(secret), "log leak");
+  assert.ok(logs.some((l) => l.includes("[llm] provider=gemini attempt=1 status=503")), "provider, attempt and status are logged");
+  assert.ok(logs.some((l) => l.includes("[llm] provider=openrouter attempt=1 status=401")));
+  for (const secret of [FAKE_GEMINI_KEY, FAKE_OR_KEY, "fake-el-key", SECRET_PHRASE, "Wheelwright", "bicycles", "Never said this"]) assert.ok(!all.includes(secret), "log leak");
 });
 
 process.stdout.write(`check-profile-route: ${results.length} passed\n${results.map((r) => `  ok  ${r}`).join("\n")}\n`);
