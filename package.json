@@ -24,6 +24,7 @@
     "check:worker-entry": "jiti scripts/check-worker-entry.ts",
     "check:worker-onboarding": "jiti scripts/check-worker-onboarding.ts",
     "check:trust": "jiti scripts/check-trust.ts",
+    "check:marketplace": "jiti scripts/check-marketplace.ts",
     "db:inspect": "jiti scripts/db-inspect.ts",
     "test:limits": "node scripts/test/limits.mjs",
     "test:guest": "node scripts/test/guest.mjs"

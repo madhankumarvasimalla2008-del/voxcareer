@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { AudioLines, ClipboardList, FileText, Globe, Hand, LayoutDashboard, Mic, Search, UserRound } from "lucide-react";
+import { AudioLines, ClipboardList, FileText, Globe, Hand, LayoutDashboard, Mic, Search, Store, UserRound } from "lucide-react";
 import { AccountMenu, SyncBadge } from "./account";
 import { Logo } from "./brand";
 import { ThemeToggle } from "./theme";
@@ -18,6 +18,7 @@ export const APP_LINKS = [
   { href: "/resume", label: "Resume", icon: FileText },
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/jobs", label: "Jobs", icon: Search },
+  { href: "/marketplace", label: "Marketplace", short: "Market", icon: Store },
   { href: "/applications", label: "Applications", short: "Applied", icon: ClipboardList },
   { href: "/worker", label: "Worker Hub", short: "Hub", icon: Hand },
 ];
