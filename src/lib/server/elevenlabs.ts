@@ -18,8 +18,17 @@ export function errorResponse(e: unknown, route: string) {
     if (e.status >= 500) console.warn(`[${route}] ${e.status}: ${e.message}`);
     return Response.json({ error: e.message }, { status: e.status });
   }
-  // Log the error type only: messages from upstream libraries can echo request content.
-  console.error(`[${route}] unexpected error:`, e instanceof Error ? e.name : typeof e);
+  const rawCode = (e as { code?: unknown } | null)?.code;
+  const code = typeof rawCode === "string" && /^[\w-]+$/.test(rawCode) ? rawCode : undefined;
+  if (code === "42P01") {
+    console.warn(`[${route}] 503: missing database table (42P01) — run npm run db:migrate`);
+    return Response.json(
+      { error: "Demo accounts aren't set up on this server yet (database schema not migrated)." },
+      { status: 503 },
+    );
+  }
+  // Log the error type and safe code only: messages from upstream libraries can echo request content or SQL.
+  console.error(`[${route}] unexpected error:`, e instanceof Error ? e.name : typeof e, ...(code ? [`code=${code}`] : []));
   return Response.json({ error: "Something went wrong on our side. Please try again." }, { status: 500 });
 }
 

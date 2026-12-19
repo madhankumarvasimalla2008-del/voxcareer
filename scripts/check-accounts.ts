@@ -2,6 +2,7 @@
 // Fictional data only.
 import assert from "node:assert/strict";
 import { clearSession, DEFAULT, fromRow, hasData, isPublicPath, readLegacy, safeNext, sameData, summarize, toRow, type State } from "../src/lib/cloud";
+import { errorResponse } from "../src/lib/server/elevenlabs";
 
 let passed = 0;
 const failures: string[] = [];
@@ -87,6 +88,22 @@ await test("clear session removes only the live session", () => {
   assert.deepEqual(cleared.profile, STATE.profile, "clearing the session keeps the profile");
   assert.deepEqual(cleared.resumeTranslations, STATE.resumeTranslations);
   assert.deepEqual(cleared.savedJobs, STATE.savedJobs);
+});
+
+await test("errorResponse: missing schema (42P01) returns 503 without leaking details", async () => {
+  const res = errorResponse(Object.assign(new Error('relation "demo_users" does not exist'), { code: "42P01" }), "test");
+  assert.equal(res.status, 503);
+  const body = await res.json();
+  assert.match(body.error, /schema not migrated/i);
+  assert.ok(!body.error.includes("demo_users"));
+});
+
+await test("errorResponse: unexpected error returns 500 without leaking message", async () => {
+  const res = errorResponse(Object.assign(new Error("secret-connection-string"), { code: "ECONNREFUSED" }), "test");
+  assert.equal(res.status, 500);
+  const body = await res.json();
+  assert.equal(body.error, "Something went wrong on our side. Please try again.");
+  assert.ok(!JSON.stringify(body).includes("secret-connection-string"));
 });
 
 console.log(`check-accounts: ${passed} passed`);
