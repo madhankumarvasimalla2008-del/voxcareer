@@ -151,9 +151,16 @@ export function safeNext(next: string | null | undefined, fallback = "/dashboard
   return next;
 }
 
+/** Default post-login destination derived strictly from the server-verified role. */
+export function defaultRouteForRole(role: string | undefined): string {
+  if (role === "worker") return "/worker/dashboard";
+  if (role === "employer") return "/company/dashboard";
+  return "/dashboard"; // admin or legacy account without an explicit marketplace role
+}
+
 /** Pages anyone can open. Everything else needs a signed-in user (see src/proxy.ts). */
 export function isPublicPath(path: string): boolean {
-  return path === "/" || /^\/(login|register)$/.test(path);
+  return path === "/" || /^\/(login|register(\/(worker|company))?)$/.test(path);
 }
 
 /** Clearing the current interview session: the live transcript and any pending extraction go; the profile and history stay. */

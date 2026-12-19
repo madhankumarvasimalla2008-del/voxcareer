@@ -23,19 +23,33 @@ import {
   type WorkerAvailability,
 } from "../../features/marketplace/types";
 
-export async function getUserRole(pool: pg.Pool, userId: string): Promise<UserRole> {
+export async function getUserRoleRecord(pool: pg.Pool, userId: string): Promise<{ role: UserRole; explicit: boolean }> {
   const { rows } = await pool.query<{ role: UserRole }>("select role from mp_user_roles where user_id = $1", [userId]);
-  return rows[0]?.role ?? "worker";
+  return rows[0] ? { role: rows[0].role, explicit: true } : { role: "worker", explicit: false };
 }
 
-export async function setUserRole(pool: pg.Pool, userId: string, role: AssignableRole): Promise<AssignableRole> {
-  await pool.query(
+export async function getUserRole(pool: pg.Pool, userId: string): Promise<UserRole> {
+  return (await getUserRoleRecord(pool, userId)).role;
+}
+
+/**
+ * Assigns a user's initial marketplace role ONCE (worker or employer).
+ * Never allows self-assigning `admin` and NEVER silently overwrites an existing role (returns 409).
+ */
+export async function assignInitialRole(pool: pg.Pool, userId: string, role: AssignableRole): Promise<AssignableRole> {
+  const { rows } = await pool.query<{ role: UserRole }>(
     `insert into mp_user_roles (user_id, role, updated_at) values ($1, $2, now())
-     on conflict (user_id) do update set role = excluded.role, updated_at = now()
-     where mp_user_roles.role <> 'admin'`,
+     on conflict (user_id) do nothing
+     returning role`,
     [userId, role],
   );
-  return role;
+  if (rows[0]) return rows[0].role as AssignableRole;
+  const existing = await getUserRole(pool, userId);
+  if (existing === role) return role;
+  throw new HttpError(
+    409,
+    `This account is already registered as a ${existing}. Existing roles cannot be overwritten automatically — create a separate account or request a role review.`,
+  );
 }
 
 export async function requireRole(pool: pg.Pool, userId: string, allowed: UserRole[]): Promise<UserRole> {
@@ -93,6 +107,7 @@ export async function upsertWorkerAvailability(
   userId: string,
   input: Omit<WorkerAvailability, "userId" | "verificationStatus" | "demo">,
 ): Promise<WorkerAvailability> {
+  await requireRole(pool, userId, ["worker", "admin"]);
   const { rows } = await pool.query(
     `insert into mp_worker_availability (
        user_id, display_name, occupation, skills, experience_years, location,

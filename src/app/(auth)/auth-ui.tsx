@@ -73,12 +73,15 @@ export function passwordProblem(pw: string): string | null {
 }
 
 /** Posts the form to an auth route. Errors come back already worded for people. */
-export async function postAuth(path: string, body: Record<string, string>) {
+export async function postAuth(path: string, body: Record<string, unknown>) {
   try {
     const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await res.json().catch(() => null);
     if (!res.ok) return { error: (data?.error as string) ?? "Something went wrong. Please try again." };
-    return { user: data.user as { id: string; email: string; name: string } };
+    return {
+      user: data.user as { id: string; email: string; name: string },
+      role: typeof data?.role === "string" ? data.role : undefined,
+    };
   } catch {
     return { error: "Couldn't reach the server. Check your connection and try again." };
   }

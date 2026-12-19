@@ -2,6 +2,7 @@ import { checkCredentials, createSession, Credentials } from "@/lib/server/accou
 import { setSessionCookie } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
 import { assertSameOrigin, errorResponse, HttpError } from "@/lib/server/elevenlabs";
+import { getUserRole } from "@/lib/server/marketplace";
 import { clear, clientIp, hit, LOGIN_FAIL, LOGIN_IP, peek, tooMany } from "@/lib/server/rate-limit";
 
 export async function POST(req: Request) {
@@ -20,9 +21,16 @@ export async function POST(req: Request) {
       await hit(db(), LOGIN_FAIL, failKey);
       throw new HttpError(401, "That email and password don't match. Check them and try again.");
     }
-    await clear(db(), LOGIN_FAIL, failKey); // a successful login starts the count again
-    await setSessionCookie(await createSession(db(), user.id));
-    return Response.json({ user }, { headers: { "Cache-Control": "no-store" } });
+    const pool = db();
+    await clear(pool, LOGIN_FAIL, failKey); // a successful login starts the count again
+    await setSessionCookie(await createSession(pool, user.id));
+    let role: "worker" | "employer" | "admin" = "worker";
+    try {
+      role = await getUserRole(pool, user.id);
+    } catch (e) {
+      if ((e as { code?: string })?.code !== "42P01") throw e;
+    }
+    return Response.json({ user, role }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return errorResponse(e, "api/auth/login");
   }

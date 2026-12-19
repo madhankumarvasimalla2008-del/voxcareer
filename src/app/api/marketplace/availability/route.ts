@@ -1,7 +1,7 @@
 import { requireUser } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
 import { assertSameOrigin, errorResponse, HttpError } from "@/lib/server/elevenlabs";
-import { getWorkerAvailability, upsertWorkerAvailability } from "@/lib/server/marketplace";
+import { getWorkerAvailability, requireRole, upsertWorkerAvailability } from "@/lib/server/marketplace";
 import { WorkerAvailabilityInput } from "@/features/marketplace/types";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -9,7 +9,9 @@ const noStore = { "Cache-Control": "no-store" };
 export async function GET() {
   try {
     const user = await requireUser();
-    return Response.json({ availability: await getWorkerAvailability(db(), user.id) }, { headers: noStore });
+    const pool = db();
+    await requireRole(pool, user.id, ["worker", "admin"]);
+    return Response.json({ availability: await getWorkerAvailability(pool, user.id) }, { headers: noStore });
   } catch (e) {
     return errorResponse(e, "api/marketplace/availability");
   }

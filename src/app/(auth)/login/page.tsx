@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { safeNext } from "@/lib/cloud";
+import { defaultRouteForRole, safeNext } from "@/lib/cloud";
 import { useCareer } from "@/lib/store";
 import { AuthShell, Field, Notice, postAuth, TextLink } from "../auth-ui";
 
@@ -23,7 +23,8 @@ function LoginForm() {
   const { account, isGuest, authReady, signedIn, enterGuestDemo } = useCareer();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const next = safeNext(params.get("next"));
+  const rawNext = params.get("next");
+  const next = safeNext(rawNext);
   const notice = params.get("deleted") ? "Your demo account and all its data were deleted." : null;
 
   // Already signed in or in guest demo mode.
@@ -53,7 +54,8 @@ function LoginForm() {
     el.reset();
     setBusy(false);
     signedIn(res.user!);
-    router.replace(next);
+    // Preserve explicit safe same-origin `next`; otherwise route using the server-verified role.
+    router.replace(rawNext ? safeNext(rawNext) : defaultRouteForRole(res.role));
   };
 
   return (

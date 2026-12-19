@@ -18,11 +18,14 @@ import {
   Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
+import Link from "next/link";
 import { Card, PageHeader } from "@/components/brand";
 import { PageSkeleton } from "@/components/states";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useCareer } from "@/lib/store";
+import { profileCompleteness } from "@/lib/trust";
 import { cn } from "@/lib/utils";
 import { matchWorkerToRequest, matchWorkerToVacancy } from "./matching";
 import {
@@ -65,7 +68,8 @@ async function apiJson<T>(url: string, init?: { method?: string; body?: unknown 
  * Authenticated marketplace workspace backed exclusively by protected `/api/marketplace/**` routes & Neon.
  * NEVER reads or writes `localStorage` demo keys.
  */
-export function LiveMarketplace({ userId }: { userId: string }) {
+export function LiveMarketplace({ userId, expectedRole }: { userId: string; expectedRole?: "worker" | "employer" }) {
+  const { profile } = useCareer();
   const [loading, setLoading] = useState(true);
   const [schemaError, setSchemaError] = useState<string | null>(null);
   const [role, setRole] = useState<UserRole>("worker");
@@ -182,15 +186,6 @@ export function LiveMarketplace({ userId }: { userId: string }) {
     });
     return () => { active = false; };
   }, [loadAll]);
-
-  const switchRole = async (next: "worker" | "employer") => {
-    setBusy(true);
-    const res = await apiJson<{ role: UserRole }>("/api/marketplace/me", { method: "POST", body: { role: next } });
-    setBusy(false);
-    if (!res.ok) return toast.error(res.data?.error ?? "Could not change role.");
-    toast.success(`Role set to ${next === "employer" ? "Company / Employer" : "Worker"}.`);
-    await loadAll();
-  };
 
   const saveCompany = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -342,15 +337,52 @@ export function LiveMarketplace({ userId }: { userId: string }) {
   }
 
   const isEmployer = role === "employer" || role === "admin";
+  const completeness = profileCompleteness(profile);
+
+  if (expectedRole === "employer" && !isEmployer) {
+    return (
+      <Card className="mx-auto max-w-xl space-y-4">
+        <p className="flex items-center gap-2 text-lg font-semibold">
+          <ShieldAlert className="size-5 text-destructive" aria-hidden /> Company dashboard access restricted
+        </p>
+        <p className="text-sm text-muted-foreground">
+          Your account is registered as a <strong>Worker</strong>. Workers cannot access employer-only dashboards or operations.
+        </p>
+        <Link href="/worker/dashboard" className={buttonVariants({ variant: "ember", size: "lg" })}>
+          Go to Worker dashboard
+        </Link>
+      </Card>
+    );
+  }
+  if (expectedRole === "worker" && role === "employer") {
+    return (
+      <Card className="mx-auto max-w-xl space-y-4">
+        <p className="flex items-center gap-2 text-lg font-semibold">
+          <ShieldAlert className="size-5 text-destructive" aria-hidden /> Worker dashboard access restricted
+        </p>
+        <p className="text-sm text-muted-foreground">
+          Your account is registered as a <strong>Company / Employer</strong>. Use your Company dashboard to manage requests and hiring.
+        </p>
+        <Link href="/company/dashboard" className={buttonVariants({ variant: "ember", size: "lg" })}>
+          Go to Company dashboard
+        </Link>
+      </Card>
+    );
+  }
+
   const totalAgreed = payments.reduce((n, p) => n + p.agreedAmount, 0);
   const totalPaid = payments.reduce((n, p) => n + p.amountPaid, 0);
 
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Skilled workforce marketplace"
-        title={isEmployer ? "Company / Employer workspace" : "Worker workspace"}
-        description="Authenticated, server-persisted marketplace. Role & ownership checks are enforced on the server."
+        eyebrow={isEmployer ? "Company dashboard" : "Worker dashboard"}
+        title={isEmployer ? (company?.name || "Company / Employer workspace") : "Worker workspace"}
+        description={
+          isEmployer
+            ? "Manage your company profile (Not verified), daily service requests, matching workers, monthly vacancies, and payment records."
+            : `Profile completeness: ${completeness}% · Verification: Not verified. Manage daily jobs, monthly opportunities, applications, and earnings.`
+        }
         actions={
           <Button variant="outline" size="lg" onClick={() => void loadAll()} disabled={busy} className="min-h-11">
             {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh
@@ -358,13 +390,15 @@ export function LiveMarketplace({ userId }: { userId: string }) {
         }
       />
 
-      <div className="flex flex-wrap gap-2">
-        <Button variant={!isEmployer ? "ember" : "outline"} size="lg" disabled={busy} onClick={() => void switchRole("worker")} className="min-h-11">
-          <Wrench className="size-4" /> Worker role
-        </Button>
-        <Button variant={isEmployer ? "ember" : "outline"} size="lg" disabled={busy} onClick={() => void switchRole("employer")} className="min-h-11">
-          <Building2 className="size-4" /> Company / Employer role
-        </Button>
+      {/* Explicit server-verified role badge (no silent role overwriting) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-secondary/30 p-3.5 text-sm">
+        <span className="inline-flex items-center gap-2 font-medium">
+          {isEmployer ? <Building2 className="size-4 text-ember" aria-hidden /> : <Wrench className="size-4 text-ember" aria-hidden />}
+          {isEmployer ? "Company / Employer account" : "Worker account"} · <span className="text-muted-foreground font-normal">Not verified</span>
+        </span>
+        <span className="text-xs text-muted-foreground">
+          Need the other role? Register a separate account — existing roles are never overwritten automatically.
+        </span>
       </div>
 
       <div className="flex flex-wrap gap-2 border-b border-border pb-3">
