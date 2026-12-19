@@ -4,6 +4,7 @@ import type { TranscriptLine } from "./voice/types";
 import type { FindWorkPrefs, JobApplication, JobListing, JobPrefs, JobReport } from "@/features/jobs/types";
 import type { PendingUpdate, ProfileUndo } from "@/features/profile-update/merge";
 import type { ResumeLang, TargetLang, TranslationCache } from "@/features/resume-i18n/translate";
+import type { WorkerOnboardingDraft } from "@/features/worker-onboarding/model";
 
 export type State = {
   prefs: Prefs;
@@ -28,6 +29,8 @@ export type State = {
   /** Resume language switcher. Translations are kept apart from `profile`, which is never overwritten by them. */
   resumeLang: ResumeLang;
   resumeTranslations: Partial<Record<TargetLang, TranslationCache>>;
+  /** Phase 2 guided worker onboarding draft (stored inside workspace JSON; zero DB migration). */
+  workerOnboarding: WorkerOnboardingDraft | null;
 };
 
 export const DEFAULT: State = {
@@ -47,12 +50,13 @@ export const DEFAULT: State = {
   profileUndo: null,
   resumeLang: "original",
   resumeTranslations: {},
+  workerOnboarding: null,
 };
 
 /** The browser-only store used before accounts existed. Read once, to offer migration; never written. */
 export const LEGACY_KEY = "voxcareer:v1";
 
-const WORKSPACE_KEYS = ["pendingConversationId", "pendingTranscript", "savedJobs", "applications", "employerJobs", "jobPrefs", "findWorkPrefs", "jobReports", "profileUpdate", "profileUndo"] as const;
+const WORKSPACE_KEYS = ["pendingConversationId", "pendingTranscript", "savedJobs", "applications", "employerJobs", "jobPrefs", "findWorkPrefs", "jobReports", "profileUpdate", "profileUndo", "workerOnboarding"] as const;
 type WorkspaceKey = (typeof WORKSPACE_KEYS)[number];
 
 /** Columns of public.profiles that the client writes (user_id, version and timestamps are not in here). */

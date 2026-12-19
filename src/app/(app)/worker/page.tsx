@@ -12,9 +12,10 @@ import { completion, useCareer } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 export default function WorkerHub() {
-  const { profile, prefs, applications, jobPrefs } = useCareer();
+  const { profile, prefs, applications, jobPrefs, workerOnboarding } = useCareer();
   const { jobs, hydrated } = useJobs();
   if (!hydrated) return <PageSkeleton />;
+  const resumeDraft = workerOnboarding && !workerOnboarding.completedAt ? workerOnboarding : null;
 
   const name = (profile?.personal.name || prefs.name).split(" ")[0];
   const confirmedSkills = (profile?.skills ?? []).filter((s) => s.confirmed);
@@ -67,15 +68,28 @@ export default function WorkerHub() {
 
       <Card className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <div className="flex-1">
-          <h2 className="text-lg font-medium">Your profile is {pct}% confirmed</h2>
-          <Progress value={pct} className="mt-3" aria-label={`Profile ${pct}% confirmed`} />
+          <h2 className="text-lg font-medium">
+            {resumeDraft ? `Resume your guided skill setup (Step ${Math.min(resumeDraft.step + 1, 12)} of 12)` : `Your profile is ${pct}% confirmed`}
+          </h2>
+          <Progress value={resumeDraft ? Math.round(((resumeDraft.step + 1) / 12) * 100) : pct} className="mt-3" aria-label={resumeDraft ? "Onboarding progress" : `Profile ${pct}% confirmed`} />
           <p className="mt-2 text-sm text-muted-foreground">
-            {profile ? "Confirmed details are the only ones we use to match you with jobs." : "Talk to Vox to build your profile."}
+            {resumeDraft
+              ? "Your answers are saved. Continue with buttons, text, or voice — no microphone needed."
+              : profile
+                ? "Confirmed details are the only ones we use to match you with jobs."
+                : "Use our guided step-by-step setup or talk to Vox to build your profile."}
           </p>
         </div>
-        <Link href={profile ? "/profile" : "/interview"} className={buttonVariants({ variant: "outline", size: "xl" })}>
-          {profile ? "Check my details" : "Start"} <ArrowRight />
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/worker/onboarding" className={buttonVariants({ variant: resumeDraft ? "ember" : "outline", size: "xl" })}>
+            {resumeDraft ? "Resume setup" : "Guided setup"} <ArrowRight />
+          </Link>
+          {profile && !resumeDraft && (
+            <Link href="/profile" className={buttonVariants({ variant: "outline", size: "xl" })}>
+              Check my details
+            </Link>
+          )}
+        </div>
       </Card>
 
       <section aria-labelledby="h-suggested" className="space-y-3">

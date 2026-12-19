@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, AudioLines, FileCheck2, FileText, Languages, Map, Mic, Play, ScanSearch, ServerCog, ShieldCheck, Sparkles } from "lucide-react";
 import { ELEVENLABS_URL, Eyebrow, IntegrationLockup, Logo, PoweredByElevenLabs } from "@/components/brand";
 import { GuestDemoButton, HeaderAccount } from "@/components/account";
+import { WorkerEntry } from "@/features/worker-entry/worker-entry";
 import { ThemeToggle } from "@/components/theme";
 import { Waveform } from "@/components/waveform";
 import { buttonVariants } from "@/components/ui/button";
@@ -35,9 +36,10 @@ export default function Landing() {
   return (
     <div className="flex flex-1 flex-col">
       <header className="sticky top-0 z-40 border-b border-transparent bg-background/70 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 md:px-6">
+        {/* flex-wrap + min-h: with large browser text on a phone the actions drop to a second row instead of overflowing */}
+        <div className="mx-auto flex min-h-16 max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 md:px-6">
           <Logo />
-          <nav className="hidden items-center gap-8 text-sm text-muted-foreground md:flex">
+          <nav className="hidden items-center gap-8 text-sm text-muted-foreground lg:flex">
             <a href="#how" className="transition-colors hover:text-foreground">How it works</a>
             <a href="#voice" className="transition-colors hover:text-foreground">Voice technology</a>
             <a href="#languages" className="transition-colors hover:text-foreground">Languages</a>
@@ -69,7 +71,7 @@ export default function Landing() {
           </motion.p>
           <motion.div initial="hidden" animate="show" variants={fade} custom={3}
             className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <GuestDemoButton size="xl" label="Try Live Demo — no sign-up" />
+            <GuestDemoButton size="xl" label="Try Live Demo — no sign-up" className="h-auto min-h-11 whitespace-normal py-2.5" />
             <Link href="/onboarding" className={buttonVariants({ variant: "outline", size: "xl" })}>
               Build My Resume <ArrowRight />
             </Link>
@@ -99,6 +101,8 @@ export default function Landing() {
           </motion.div>
         </div>
       </section>
+
+      <WorkerEntry />
 
       {/* How it works */}
       <section id="how" className="mx-auto w-full max-w-7xl scroll-mt-20 px-4 py-24 md:px-6">

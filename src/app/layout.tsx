@@ -1,8 +1,10 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { ThemeProvider } from "@/components/theme";
 import { Toaster } from "@/components/ui/sonner";
 import { MigrationDialog } from "@/components/account";
+import { VoxHelpButton } from "@/features/worker-entry/vox-help";
 import { CareerProvider } from "@/lib/store";
 import "./globals.css";
 
@@ -32,6 +34,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ThemeProvider>
           <CareerProvider>
             {children}
+            <Suspense fallback={null}><VoxHelpButton /></Suspense>
             <MigrationDialog />
           </CareerProvider>
           <Toaster position="bottom-right" />

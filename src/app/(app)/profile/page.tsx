@@ -12,6 +12,13 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ProfileUpdatePanel } from "@/features/profile-update/review-panel";
 import { completion, useCareer } from "@/lib/store";
+import {
+  profileCompleteness,
+  SKILL_EVIDENCE_LABELS,
+  skillEvidenceFor,
+  VERIFICATION_STATUS_LABELS,
+  verificationStatusFor,
+} from "@/lib/trust";
 import { LIST_SECTIONS, type Evidence, type ListSection, type Profile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -81,20 +88,22 @@ export default function ProfilePage() {
     update((s) => { const p = structuredClone(s.profile!); fn(p); return { profile: p }; });
 
   const pct = completion(profile);
+  const completeness = profileCompleteness(profile);
+  const verificationStatus = verificationStatusFor(profile);
   const confirmAll = () => {
     set((p) => {
       p.personal.confirmed = true;
       LIST_SECTIONS.forEach((k) => (p[k] as { confirmed: boolean }[]).forEach((i) => (i.confirmed = true)));
     });
-    toast.success("All information confirmed");
+    toast.success("All information confirmed by you (not externally verified).");
   };
 
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="Profile generation"
-        title="Review what Vox heard"
-        description={<>Items marked <span className="text-ember">Unconfirmed</span> were extracted by AI from your interview. Edit anything that&apos;s off, then confirm.</>}
+        eyebrow="Worker & career profile"
+        title="Review your details"
+        description={<>Items marked <span className="text-ember">Unconfirmed</span> need your review. Confirming adds them to your resume — it does not verify credentials.</>}
         actions={<>
           <Link href="/interview" className={buttonVariants({ variant: "outline", size: "xl" })}><Mic /> Tell Vox something new</Link>
           <Button variant="outline" size="xl" onClick={confirmAll} disabled={pct === 100}><CheckCheck /> Confirm all</Button>
@@ -107,15 +116,38 @@ export default function ProfilePage() {
       {profile.source === "demo" && (
         <p role="note" className="flex items-start gap-2 rounded-2xl border border-dashed border-ember/40 bg-ember/[0.04] px-5 py-4 text-sm">
           <FlaskConical className="mt-0.5 size-4 shrink-0 text-ember" />
-          <span><span className="font-medium">Sample data from demo mode.</span> <span className="text-muted-foreground">This profile wasn&apos;t extracted from your voice. Connect ElevenLabs and run a live interview to build your own.</span></span>
+          <span><span className="font-medium">DEMO — Fictional sample profile.</span> <span className="text-muted-foreground">This does not represent a real worker or verified employment record. Changes stay in this browser demo only.</span></span>
         </p>
       )}
 
-      <div className="flex items-center gap-4 rounded-2xl border border-border bg-card px-5 py-4">
-        <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
-          <motion.div className="absolute inset-y-0 left-0 rounded-full bg-ember" animate={{ width: `${pct}%` }} transition={{ type: "spring", stiffness: 120, damping: 20 }} />
+      {/* Three distinct trust indicators: completeness ≠ skill evidence ≠ verification status */}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-border bg-card p-4 space-y-2">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Profile completeness</p>
+          <p className="text-xl font-semibold tabular-nums">{completeness}% complete</p>
+          <div className="relative h-1.5 overflow-hidden rounded-full bg-secondary">
+            <motion.div className="absolute inset-y-0 left-0 rounded-full bg-ember" animate={{ width: `${completeness}%` }} transition={{ type: "spring", stiffness: 120, damping: 20 }} />
+          </div>
+          <p className="text-xs text-muted-foreground">{pct}% reviewed & confirmed by you</p>
         </div>
-        <span className="text-sm tabular-nums"><span className="font-medium">{pct}%</span> <span className="text-muted-foreground">verified</span></span>
+
+        <div className="rounded-2xl border border-border bg-card p-4 space-y-2">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Skill evidence</p>
+          <p className="inline-flex items-center gap-1.5 text-base font-semibold">
+            <Sparkles className="size-4 text-ember" aria-hidden />
+            {SKILL_EVIDENCE_LABELS.self_reported}
+          </p>
+          <p className="text-xs text-muted-foreground">Levels: Self-reported · Portfolio-supported · Employer-endorsed · Formally certified · Independently assessed</p>
+        </div>
+
+        <div className="rounded-2xl border border-border bg-card p-4 space-y-2">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Verification status</p>
+          <p className="inline-flex items-center gap-1.5 text-base font-semibold">
+            <BadgeCheck className={cn("size-4", verificationStatus === "verified" ? "text-success" : "text-muted-foreground")} aria-hidden />
+            {VERIFICATION_STATUS_LABELS[verificationStatus]}
+          </p>
+          <p className="text-xs text-muted-foreground">Completing your profile never marks skills as verified.</p>
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
@@ -147,12 +179,12 @@ export default function ProfilePage() {
         <aside className="space-y-6 lg:sticky lg:top-20 lg:self-start">
           <SkillsCard profile={profile} set={set} />
           <Card className="text-sm">
-            <h3 className="font-medium">How confirmation works</h3>
+            <h3 className="font-medium">Confirmation vs. verification</h3>
             <ul className="mt-3 space-y-2 text-muted-foreground">
-              <li className="flex gap-2"><span className="mt-1.5 size-2 shrink-0 rounded-full border border-dashed border-ember" /> Dashed ember border — extracted by AI, needs review.</li>
-              <li className="flex gap-2"><BadgeCheck className="mt-0.5 size-4 shrink-0 text-success" /> Confirmed — appears on your resume.</li>
-              <li className="flex gap-2"><Pencil className="mt-0.5 size-4 shrink-0" /> Saving an edit confirms the item.</li>
-              <li className="flex gap-2"><span className="mt-0.5 shrink-0 rounded-full bg-ember/12 px-1.5 text-[10px] font-medium uppercase text-ember-ink">Inferred</span> Each AI item shows the words it came from: stated, inferred, or unclear.</li>
+              <li className="flex gap-2"><span className="mt-1.5 size-2 shrink-0 rounded-full border border-dashed border-ember" /> Dashed border — needs your review.</li>
+              <li className="flex gap-2"><BadgeCheck className="mt-0.5 size-4 shrink-0 text-success" /> Confirmed — approved by you for your resume.</li>
+              <li className="flex gap-2"><Sparkles className="mt-0.5 size-4 shrink-0 text-ember" /> Self-reported — not yet verified by an employer or institute.</li>
+              <li className="flex gap-2"><Pencil className="mt-0.5 size-4 shrink-0" /> Saving an edit confirms the item for your resume.</li>
             </ul>
           </Card>
         </aside>
@@ -232,20 +264,32 @@ function ItemCard({ item, fields, title, sub, onSave, onConfirm, onDelete }: {
 
 function PersonalCard({ profile, set }: { profile: Profile; set: (fn: (p: Profile) => void) => void }) {
   const p = profile.personal;
-  const fields = [["name", "Full name"], ["headline", "Headline"], ["email", "Email"], ["phone", "Phone"], ["location", "Location"]] as const;
+  const fields = [
+    ["name", "Full name", "Optional until applying", "name"],
+    ["headline", "Work title / trade", "e.g. Bike Mechanic", "organization-title"],
+    ["email", "Email", "Optional", "email"],
+    ["phone", "Phone", "Optional", "tel"],
+    ["location", "Location (manual)", "e.g. Kukatpally, Hyderabad", "address-level2"],
+  ] as const;
   return (
     <section className={cn("rounded-2xl border bg-card p-5", p.confirmed ? "border-border" : "border-dashed border-ember/50 bg-ember/[0.03]")} aria-labelledby="h-personal">
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 id="h-personal" className="flex items-center gap-2 text-lg font-medium"><UserRound className="size-4 text-muted-foreground" /> Personal information</h2>
         {p.confirmed
-          ? <span className="inline-flex items-center gap-1 text-xs text-success"><BadgeCheck className="size-4" /> Confirmed</span>
+          ? <span className="inline-flex items-center gap-1 text-xs text-success"><BadgeCheck className="size-4" /> Confirmed by you</span>
           : <div className="flex items-center gap-2"><UnconfirmedTag /><Button size="sm" variant="ember" onClick={() => set((x) => { x.personal.confirmed = true; })}><Check /> Confirm</Button></div>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        {fields.map(([k, label]) => (
+        {fields.map(([k, label, placeholder, autoComplete]) => (
           <label key={k} className="space-y-1.5 text-xs text-muted-foreground">
             {label}
-            <Input value={p[k]} onChange={(e) => set((x) => { x.personal[k] = e.target.value; })} className="h-9 text-sm text-foreground" />
+            <Input
+              value={p[k]}
+              placeholder={placeholder}
+              autoComplete={autoComplete}
+              onChange={(e) => set((x) => { x.personal[k] = e.target.value; })}
+              className="h-11 text-sm text-foreground"
+            />
           </label>
         ))}
         <label className="space-y-1.5 text-xs text-muted-foreground sm:col-span-2">
@@ -273,6 +317,9 @@ function SkillsCard({ profile, set }: { profile: Profile; set: (fn: (p: Profile)
             <button className="flex-1 text-left" onClick={() => set((p) => { p.skills[idx].confirmed = !p.skills[idx].confirmed; })}
               aria-label={`${s.name}, ${s.confirmed ? "confirmed" : "unconfirmed"} — toggle`}>
               {s.name} {s.kind === "soft" && <span className="ml-1 text-[10px] uppercase tracking-wide text-muted-foreground">soft</span>}
+              <span className="ml-1.5 rounded-full bg-secondary px-1.5 py-px text-[10px] font-medium text-muted-foreground">
+                {SKILL_EVIDENCE_LABELS[skillEvidenceFor(s.name, profile)]}
+              </span>
               {!s.confirmed && <Sparkles className="ml-1 inline size-3 text-ember" />}
               {!s.confirmed && s.evidence && (
                 <span className="mt-0.5 block text-[11px] text-muted-foreground">

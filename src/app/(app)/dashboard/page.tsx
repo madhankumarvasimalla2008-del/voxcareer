@@ -57,9 +57,9 @@ export default function Dashboard() {
         <Card className="flex items-center gap-6">
           <Ring value={pct} />
           <div>
-            <h2 className="font-medium">Profile completion</h2>
+            <h2 className="font-medium">Profile completeness</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              {unconfirmed ? `${unconfirmed} item${unconfirmed > 1 ? "s" : ""} waiting for your review.` : "Everything is verified. Nice."}
+              {unconfirmed ? `${unconfirmed} item${unconfirmed > 1 ? "s" : ""} waiting for your review.` : "All details reviewed by you. Verification status: Not verified."}
             </p>
             {unconfirmed > 0 && <Link href="/profile" className="mt-3 inline-flex items-center gap-1 text-sm text-ember hover:underline">Review now <ArrowRight className="size-3.5" /></Link>}
           </div>

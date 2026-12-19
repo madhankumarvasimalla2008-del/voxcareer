@@ -48,8 +48,8 @@ export function AccountMenu() {
   const logout = useLogout();
   if (isGuest) {
     return (
-      <Button variant="outline" size="sm" onClick={async () => { await exitGuestDemo(); router.replace("/"); }}>
-        <LogOut className="size-3.5" /> Exit demo
+      <Button variant="outline" size="sm" aria-label="Exit demo" className="min-h-9 min-w-9" onClick={async () => { await exitGuestDemo(); router.replace("/"); }}>
+        <LogOut className="size-3.5" aria-hidden /> <span className="hidden sm:inline">Exit demo</span>
       </Button>
     );
   }
@@ -232,7 +232,7 @@ export function GuestDemoButton({ className, size = "lg", label = "Try Live Demo
     toast.error(res.error ?? "Couldn't start the demo.");
   };
   return (
-    <Button type="button" variant="ember" size={size} className={className} onClick={start} disabled={busy}>
+    <Button type="button" variant="ember" size={size} className={cn("max-w-full", className)} onClick={start} disabled={busy}>
       {busy ? <Loader2 className="animate-spin" /> : <PlayCircle />} {label}
     </Button>
   );
@@ -255,8 +255,10 @@ export function HeaderAccount() {
   return (
     <div className="flex items-center gap-2">
       <Link href="/login" className={buttonVariants({ variant: "ghost", size: "lg", className: "rounded-full px-3" })}>Log in</Link>
-      <Link href="/register" className={buttonVariants({ variant: "outline", size: "lg", className: "hidden rounded-full px-4 sm:inline-flex" })}>Create account</Link>
-      <GuestDemoButton className="rounded-full px-3 sm:px-4" label="Try Demo" />
+      {/* cn(): merges `hidden` over the variant's inline-flex (raw buttonVariants would emit both) */}
+      <Link href="/register" className={cn(buttonVariants({ variant: "outline", size: "lg" }), "hidden rounded-full px-4 md:inline-flex")}>Create account</Link>
+      {/* Phones: the hero's large Try Live Demo button is right below; keeps the header within 360px */}
+      <GuestDemoButton className="hidden rounded-full px-4 sm:inline-flex" label="Try Demo" />
     </div>
   );
 }
