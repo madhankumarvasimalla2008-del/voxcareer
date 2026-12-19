@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { assertSameOrigin, elevenLabsConfig, errorResponse, getTranscript, HttpError } from "@/lib/server/elevenlabs";
 import { extractProfile, extractProfileUpdate } from "@/lib/server/extract-profile";
 import { isFocus, type ExistingRef } from "@/features/profile-update/fields";
+import { requireUser } from "@/lib/server/auth";
 
 export const maxDuration = 120; // ElevenLabs ≤15s + LLM budget ≤95s, Gemini and OpenRouter fallback included (see RETRY in extract-profile)
 
@@ -20,11 +21,12 @@ const inflight = new Map<string, Promise<Result>>();
 export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
+    const user = await requireUser(); // signed-in users only (401 otherwise)
     const cfg = elevenLabsConfig();
     if (!cfg) throw new HttpError(503, "ElevenLabs isn't configured on the server, so there's no live transcript to read.");
     const body = await req.json().catch(() => null);
 
-    const key = createHash("sha256").update(JSON.stringify([body?.conversationId, body?.mode, body?.focus, body?.existing])).digest("hex");
+    const key = createHash("sha256").update(JSON.stringify([user.id, body?.conversationId, body?.mode, body?.focus, body?.existing])).digest("hex");
     let job = inflight.get(key);
     if (!job) {
       job = run(cfg, body).finally(() => inflight.delete(key));

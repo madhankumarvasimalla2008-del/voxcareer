@@ -34,7 +34,7 @@ export default function Interview() {
 
 function InterviewWorkspace() {
   const router = useRouter();
-  const { prefs, update, pendingConversationId, profile } = useCareer();
+  const { prefs, update, pendingConversationId, profile, recordInterview } = useCareer();
   // A saved profile exists: every new talk is an incremental update that is merged only after review.
   const updateMode = !!profile;
   const { profileUpdate, run: runUpdate } = useProfileUpdate();
@@ -117,10 +117,14 @@ function InterviewWorkspace() {
     try {
       const { profile, transcript } = await extractLiveProfile(conversationId);
       update((s) => acceptLiveProfile(s, conversationId, profile, transcript)); // once per conversation
+      void recordInterview(conversationId, transcript); // interview history (one entry per conversation)
       toast.success("Profile built from your interview. Review what Vox found.");
       router.push("/profile");
     } catch (e) {
-      if (e instanceof ExtractionError && e.transcript) update({ pendingTranscript: e.transcript });
+      if (e instanceof ExtractionError && e.transcript) {
+        update({ pendingTranscript: e.transcript });
+        void recordInterview(conversationId, e.transcript); // the user's words are kept even though extraction failed
+      }
       setGenStep(-1);
       setStatus("idle");
       setError(e instanceof Error ? e.message : "Something went wrong generating your profile.");
@@ -128,7 +132,7 @@ function InterviewWorkspace() {
       clearInterval(ticker);
       generating.current = false;
     }
-  }, [router, update, updateMode, runUpdate, focus]);
+  }, [router, update, updateMode, runUpdate, focus, recordInterview]);
 
   const onEvent = useCallback((e: VoiceEvent) => {
     switch (e.type) {

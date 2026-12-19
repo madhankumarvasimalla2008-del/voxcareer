@@ -8,10 +8,35 @@ Next.js 16 · TypeScript · Tailwind 4 · shadcn/ui (Base UI) · Framer Motion �
 
 ```bash
 npm install
-npm run dev   # http://localhost:3000
+# Local database for demo accounts (Docker), once:
+docker run -d --name voxcareer-postgres --restart unless-stopped -e POSTGRES_USER=voxcareer -e POSTGRES_PASSWORD=<choose one> \
+  -e POSTGRES_DB=voxcareer -p 127.0.0.1:54330:5432 -v voxcareer-pgdata:/var/lib/postgresql/data postgres:17-alpine
+# .env.local: DATABASE_URL=postgres://voxcareer:<password>@127.0.0.1:54330/voxcareer
+npm run db:migrate   # creates the tables (db/schema.sql, safe to re-run)
+npm run dev          # http://localhost:3000
 ```
 
-Without credentials, the app runs a **demo interviewer**, clearly labelled as demo mode. It is scripted, may simulate answers, and produces a labelled **sample profile** that is not built from what you said.
+### Demo accounts
+
+**Demo authentication, not production-grade identity verification.** Anyone can create an account with a name, email and password: the email is never verified and there is no password recovery. Use sample data only. It exists so each tester keeps their own profile, resume, translations, interviews and job activity between visits and devices.
+
+- Database: Postgres via `DATABASE_URL` (Neon in production, Docker locally). Schema in `db/schema.sql`: `demo_users`, `demo_sessions`, `demo_profiles` (one per user, versioned), `demo_interviews`, `demo_rate_limits`. Only the server talks to it (`src/lib/server/accounts.ts`), and every query is scoped to the session's user.
+- Passwords: Node `crypto.scrypt` with a random salt per password, compared with `timingSafeEqual`. 8+ characters with letters and digits.
+- Sessions: a random 32-byte token in an httpOnly, SameSite=Lax cookie (Secure in production), 30 days. The database stores only its SHA-256. Logout deletes it.
+- Every API route except the ElevenLabs webhook tools requires a session (`requireUser`, 401 otherwise). `src/proxy.ts` only redirects visitors without the cookie to `/login`.
+- Saves are debounced and name the version they started from: a stale tab or second device gets a conflict ("Load latest" / "Keep this tab's version") instead of overwriting newer data. Closing the tab with unsaved changes asks first.
+- A profile left in this browser's localStorage by an earlier version is offered for migration after login. It is never copied automatically; the browser copy is removed only after the account copy is verified.
+- Rate limits (Postgres table `demo_rate_limits`, so they hold across serverless instances; keys are hashes, no IPs or emails stored): 30 login attempts per IP per 15 min, 8 failed logins per email+IP per 15 min (a successful login clears it; checked before the password), 10 new accounts per IP per hour. Answered with 429 and `Retry-After`. The IP comes from Vercel's `x-real-ip`/`x-forwarded-for`, which the platform sets.
+- Interview history: at most 512 KB per save (413), 2,000 lines per interview and 200 saved interviews per account (400).
+- Settings: **Reset demo data** empties the account (profile, resume, translations, transcripts, interview history, job activity) and keeps the login. **Delete demo account** removes the account and everything in it.
+
+### Neon (production)
+
+1. The Vercel Neon integration sets `STORAGE_DATABASE_URL` (the app reads it first, then `DATABASE_URL`). Keep it server-only.
+2. Pull it locally without printing it, e.g. `npx vercel env pull .env.vercel.local --environment=production` (gitignored by `.env*`).
+3. Identify the target and check the schema, read-only: `npm run db:inspect -- --env .env.vercel.local`. It shows the host, Neon endpoint (and project, when the server exposes it), database, and whether `db/schema.sql` is applied. Confirm the endpoint belongs to the intended Neon project in the Neon console (project → Branches → Computes).
+4. Migrate only the confirmed target: `EXPECTED_NEON_ENDPOINT=<ep-…> EXPECTED_NEON_PROJECT=<project id> npm run db:migrate -- --env .env.vercel.local`. It refuses a Neon database that doesn't match, applies the schema in one transaction, and verifies it.
+5. Redeploy. The auth routes answer 503 while no database variable is set.
 
 ## Live mode: setup
 
@@ -51,7 +76,7 @@ If extraction fails (no LLM key, rate limit, network), the conversation ID is sa
 ### Security notes
 
 - API keys stay on the server. Routes return only a token or a profile.
-- VOXCAREER has no user accounts yet, so the API routes accept **same-origin browser requests only** (`src/lib/server/elevenlabs.ts`, `assertSameOrigin`). Add a real session check there when accounts exist. Conversation IDs are unguessable and limited to your agent.
+- API routes accept **same-origin browser requests only** (`assertSameOrigin`) from a signed-in demo account (`requireUser`). Conversation IDs are unguessable and limited to your agent.
 - Logs record the LLM provider, attempt number and HTTP status only, never transcripts, quotes or keys.
 
 ### LLM providers and failures
@@ -70,6 +95,11 @@ npx tsc --noEmit
 npm run check:extraction   # offline: evidence guard + mapping, no keys needed
 npm run check:profile-route # offline: /api/profile with mocked ElevenLabs, Gemini and OpenRouter (retries, fallback, errors)
 npm run check:resume-translation # offline: translation rules + /api/resume/translate with mocked providers
+npm run check:accounts     # offline: migration, merge and redirect helpers (src/lib/cloud.ts)
+npm run check:db           # LOCAL database: hashing, sessions, isolation, conflicts, reset, delete (test users removed)
+npm run test:limits        # HTTP, needs the app + local database: interview limits (413/400) and login/registration rate limits
+npm run test:accounts      # browser, needs npm run dev + local database: register, migrate, reopen, second device, isolation, delete
+npm run test:resume-lang   # browser, needs npm run dev + local database: language switcher + PDF (translation API mocked)
 npm run check:gemini       # live Gemini call on a synthetic transcript; skipped without GEMINI_API_KEY
 npm run build
 ```
@@ -79,6 +109,8 @@ npm run build
 | Route | Screen |
 |---|---|
 | `/` | Landing |
+| `/register`, `/login` | Demo account sign-up and login |
+| `/settings` | Name, saved copy, interview history, reset demo data, delete demo account |
 | `/onboarding` | Welcome → language → goal |
 | `/interview` | Voice interview workspace |
 | `/profile` | Review/edit/confirm extracted profile |
@@ -96,5 +128,5 @@ Server (`src/lib/server/`): `elevenlabs.ts` (token, transcript, origin guard), `
 
 ## Known shortcuts
 
-- State persists to `localStorage`. Move it to a database when accounts exist.
+- Demo accounts only: no email verification or password recovery. Replace with a real identity provider before handling real candidates.
 - No rate limiting on the API routes yet. Add it before public launch.

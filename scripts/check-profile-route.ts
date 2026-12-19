@@ -12,11 +12,13 @@ const src = (f: string) => path.resolve("src", f);
 const jiti = createJiti(import.meta.url, {
   alias: {
     "@/lib/server/elevenlabs": src("lib/server/elevenlabs.ts"),
+    "@/lib/server/auth": path.resolve("scripts/test/auth-stub.ts"), // signed-in test user, no database needed
     "@/lib/server/extract-profile": src("lib/server/extract-profile.ts"),
     "@/features/profile-update/fields": src("features/profile-update/fields.ts"),
     "@/": src("") + path.sep,
   },
 });
+const authStub = await jiti.import<typeof import("./test/auth-stub")>(path.resolve("scripts/test/auth-stub.ts"));
 const { POST } = await jiti.import<typeof import("../src/app/api/profile/route")>("../src/app/api/profile/route.ts");
 const { RETRY, GEMINI_MODEL, geminiConfig, openRouterConfig, OPENROUTER_URL } = await jiti.import<typeof import("../src/lib/server/extract-profile")>(src("lib/server/extract-profile.ts"));
 const { HttpError } = await jiti.import<typeof import("../src/lib/server/elevenlabs")>(src("lib/server/elevenlabs.ts"));
@@ -269,6 +271,16 @@ await test("missing transcript", async () => {
   assert.equal((await post({ conversationId: "conv_processing" })).status, 202, "still processing: client polls");
   assert.equal((await post({})).status, 400, "no conversation id");
   assert.equal(calls.gemini, 0, "Gemini never called without a transcript");
+});
+
+await test("signed out: 401 before ElevenLabs or Gemini are called", async () => {
+  scenario(conversation(), []);
+  authStub.session.signedIn = false;
+  try {
+    const res = await post({ conversationId: "conv_signed_out" });
+    assert.equal(res.status, 401);
+    assert.equal(calls.gemini, 0, "no Gemini call");
+  } finally { authStub.session.signedIn = true; }
 });
 
 await test("duplicate requests share one extraction", async () => {

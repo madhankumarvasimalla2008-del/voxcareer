@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
 import { AudioLines, ClipboardList, FileText, Globe, Hand, LayoutDashboard, Mic, Search, UserRound } from "lucide-react";
+import { AccountMenu, SyncBadge } from "./account";
 import { Logo } from "./brand";
 import { ThemeToggle } from "./theme";
 import { languageLabel } from "@/lib/demo-data";
@@ -23,9 +24,7 @@ export const APP_LINKS = [
 
 export function AppNav() {
   const path = usePathname();
-  const { prefs, profile } = useCareer();
-  const initials = (profile?.personal.name || prefs.name || "You")
-    .split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase();
+  const { prefs } = useCareer();
 
   return (
     <>
@@ -52,10 +51,9 @@ export function AppNav() {
           <span className="hidden items-center gap-1.5 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground sm:inline-flex">
             <Globe className="size-3.5" /> {languageLabel(prefs.language)}
           </span>
+          <SyncBadge />
           <ThemeToggle />
-          <span className="grid size-8 place-items-center rounded-full bg-secondary text-xs font-medium" aria-label="Account">
-            {initials}
-          </span>
+          <AccountMenu />
         </div>
       </div>
     </header>

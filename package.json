@@ -16,7 +16,13 @@
     "check:job-search": "jiti scripts/check-job-search.ts",
     "check:profile-route": "jiti scripts/check-profile-route.ts",
     "check:resume-translation": "jiti scripts/check-resume-translation.ts",
-    "test:resume-lang": "node scripts/test/resume-lang.mjs"
+    "test:resume-lang": "node scripts/test/resume-lang.mjs",
+    "check:accounts": "jiti scripts/check-accounts.ts",
+    "test:accounts": "node scripts/test/accounts.mjs",
+    "db:migrate": "jiti scripts/db-migrate.ts",
+    "check:db": "jiti scripts/check-db.ts",
+    "db:inspect": "jiti scripts/db-inspect.ts",
+    "test:limits": "node scripts/test/limits.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -29,6 +35,7 @@
     "lucide-react": "^1.94.0",
     "next": "16.5.3",
     "next-themes": "^0.4.6",
+    "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "shadcn": "^4.24.1",
@@ -39,6 +46,7 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",

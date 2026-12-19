@@ -1,4 +1,5 @@
 // Server-only ElevenLabs helpers. ELEVENLABS_API_KEY never leaves this module.
+import { unstable_rethrow } from "next/navigation";
 import type { TranscriptLine } from "@/lib/voice/types";
 
 const API = "https://api.elevenlabs.io/v1/convai";
@@ -11,6 +12,7 @@ export class HttpError extends Error {
 }
 
 export function errorResponse(e: unknown, route: string) {
+  unstable_rethrow(e); // Next's own control flow (e.g. cookies() during prerendering) isn't an error to answer
   if (e instanceof HttpError) {
     // HttpError messages are user-facing by design (no secrets, no transcript), so they're safe to log.
     if (e.status >= 500) console.warn(`[${route}] ${e.status}: ${e.message}`);

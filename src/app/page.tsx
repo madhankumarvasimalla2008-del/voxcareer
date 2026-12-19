@@ -4,6 +4,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowRight, AudioLines, FileCheck2, FileText, Languages, Map, Mic, Play, ScanSearch, ServerCog, ShieldCheck, Sparkles } from "lucide-react";
 import { ELEVENLABS_URL, Eyebrow, IntegrationLockup, Logo, PoweredByElevenLabs } from "@/components/brand";
+import { HeaderAccount } from "@/components/account";
 import { ThemeToggle } from "@/components/theme";
 import { Waveform } from "@/components/waveform";
 import { buttonVariants } from "@/components/ui/button";
@@ -44,9 +45,7 @@ export default function Landing() {
           </nav>
           <div className="flex items-center gap-2">
             <ThemeToggle />
-            <Link href="/onboarding" className={buttonVariants({ size: "lg", className: "rounded-full px-4" })}>
-              Get started
-            </Link>
+            <HeaderAccount />
           </div>
         </div>
       </header>

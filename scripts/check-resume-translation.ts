@@ -11,10 +11,12 @@ const src = (f: string) => path.resolve("src", f);
 const jiti = createJiti(import.meta.url, {
   alias: {
     "@/lib/server/elevenlabs": src("lib/server/elevenlabs.ts"),
+    "@/lib/server/auth": path.resolve("scripts/test/auth-stub.ts"), // signed-in test user, no database needed
     "@/lib/server/translate-resume": src("lib/server/translate-resume.ts"),
     "@/": src("") + path.sep,
   },
 });
+const authStub = await jiti.import<typeof import("./test/auth-stub")>(path.resolve("scripts/test/auth-stub.ts"));
 const { POST } = await jiti.import<typeof import("../src/app/api/resume/translate/route")>("../src/app/api/resume/translate/route.ts");
 const { RETRY } = await jiti.import<typeof import("../src/lib/server/extract-profile")>(src("lib/server/extract-profile.ts"));
 
@@ -250,6 +252,15 @@ await test("request validation and same-origin", async () => {
   }
   assert.equal((await post({ language: "en", items: items(["x"]) }, { origin: "https://evil.example", "sec-fetch-site": "cross-site" })).status, 403);
   assert.equal(calls.gemini, 0);
+});
+
+await test("signed out: 401, no translation call", async () => {
+  scenario([]);
+  authStub.session.signedIn = false;
+  try {
+    assert.equal((await post({ language: "en", items: items(["విజయవాడ"]) })).status, 401);
+    assert.equal(calls.gemini, 0);
+  } finally { authStub.session.signedIn = true; }
 });
 
 await test("logs carry no resume content or keys", () => {

@@ -1,5 +1,6 @@
 // Browser test: resume language switcher (selector, cache, editing, PDF export, failure handling).
-// Needs a running app (`npm run dev`) and Chrome. Run: npm run test:resume-lang
+// Needs a running app (`npm run dev`), Chrome and the local demo-accounts database (DATABASE_URL). Run: npm run test:resume-lang
+// Logs in as a fictional demo account (created and deleted by the test); "saved" state is read from the database.
 // Env: BASE_URL (default http://localhost:3000), CHROME_PATH, TEST_OUT (screenshots + PDFs; default: OS temp dir).
 // /api/resume/translate is answered by a mock from fixed dictionaries: no AI call, fictional data only.
 import { spawn } from "node:child_process";
@@ -7,6 +8,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { inflateSync } from "node:zlib";
+import { cleanup, createUser, preflight, readState } from "./browser.mjs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const CHROME = process.env.CHROME_PATH ?? (process.platform === "win32" ? "C:/Program Files/Google/Chrome/Application/chrome.exe"
@@ -16,7 +18,7 @@ const PORT = 9335;
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
-try { await fetch(BASE); } catch { console.error(`App not reachable at ${BASE}. Start it with "npm run dev" first.`); process.exit(2); }
+await preflight();
 
 // ---------- Headless Chrome over CDP (Node's built-in WebSocket)
 const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${path.join(OUT, "profile")}`, "--no-first-run", "--hide-scrollbars", "about:blank"]);
@@ -120,13 +122,21 @@ const PROFILE = { source: "live",
 const TRANSCRIPT = [{ id: "l1", speaker: "user", text: "నా పేరు Divyaa", at: 0 }];
 
 const R = []; const ok = (n, c, x = "") => { R.push(`${c ? "PASS" : "FAIL"} ${n}${x ? " :: " + x : ""}`); console.log(R.at(-1)); };
-const state = () => ev(`JSON.parse(localStorage.getItem("voxcareer:v1"))`);
+let user;
+/** The account's saved copy, once this page has nothing left to save. */
+const state = async () => {
+  await sleep(200);
+  await waitFor(async () => (await ev(`document.querySelector("[data-sync]")?.dataset.sync ?? null`)) === "saved", 8000);
+  return readState(user);
+};
 const preview = () => ev(`document.getElementById("resume-print")?.innerText ?? ""`);
 const status = () => ev(`document.querySelector("[aria-live=polite]")?.innerText ?? ""`);
 const pick = (label) => ev(`(()=>{const b=[...document.querySelectorAll("[role=radiogroup][aria-label='Resume language'] [role=radio]")].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!b)return false;b.click();return true})()`);
 const click = (re) => ev(`(()=>{const b=[...document.querySelectorAll("button")].find(b=>${re}.test(b.textContent.trim())&&b.checkVisibility());if(!b)return false;b.click();return true})()`);
 const waitFor = async (fn, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await sleep(150); } return false; };
-const saved = async () => { const s = await state(); return JSON.stringify([s.profile, s.transcript]); };
+// Key-order-insensitive (the database's jsonb doesn't keep key order).
+const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+const saved = async () => { const s = await state(); return canon([s.profile, s.transcript]); };
 const has = (pdfText, s) => pdfText.includes(s.replace(/\s+/g, ""));
 /** Clicks Download PDF (print stubbed), then renders the real PDF Chrome would print and reads its text back. */
 const exportPdf = async (name) => {
@@ -141,10 +151,11 @@ const exportPdf = async (name) => {
 };
 
 await viewport(1440, 900);
-await go("/");
-await ev(`localStorage.clear(); localStorage.setItem("voxcareer:v1", JSON.stringify(${JSON.stringify({ prefs: { name: "Divyaa", language: "te", goal: "grow", onboarded: true }, profile: PROFILE, template: "modern", transcript: TRANSCRIPT })}))`);
-const ORIGINAL = JSON.stringify([PROFILE, TRANSCRIPT]);
-await go("/resume");
+user = await createUser({ label: "resume", name: "Divyaa", state: { prefs: { name: "Divyaa", language: "te", goal: "grow", onboarded: true }, profile: PROFILE, template: "modern", transcript: TRANSCRIPT } });
+const ORIGINAL = canon([PROFILE, TRANSCRIPT]);
+await go("/login?next=%2Fresume");
+await ev(`(()=>{const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set;for(const [n,v] of Object.entries(${JSON.stringify({ email: user.email, password: user.password })})){const i=document.querySelector('input[name="'+n+'"]');set.call(i,v);i.dispatchEvent(new Event("input",{bubbles:true}))}document.querySelector("form button[type=submit]").click()})()`);
+if (!(await waitFor(async () => (await ev("location.pathname")) === "/resume" && (await preview()).includes("Divyaa"), 15000))) ok("login as the demo account", false);
 
 // ---------- Selector + original
 ok("selector: four options near the preview", await ev(`[...document.querySelectorAll("[role=radiogroup][aria-label='Resume language'] [role=radio]")].map(b=>b.textContent.trim()).join("|")`) === "English|తెలుగు|हिन्दी|Original language");
@@ -235,4 +246,4 @@ ok("final: original profile still the user's data", (await saved()) === EDITED);
 ok("no console errors", logs.filter((l) => !/Download the React DevTools|Failed to load resource/.test(l)).length === 0, logs.join(" | ").slice(0, 300));
 const failed = R.filter((r) => r.startsWith("FAIL")).length;
 console.log(`${R.length - failed} passed, ${failed} failed (screenshots and PDFs: ${OUT})`);
-ws.close(); chrome.kill(); process.exit(failed ? 1 : 0);
+ws.close(); chrome.kill(); await cleanup(); process.exit(failed ? 1 : 0);

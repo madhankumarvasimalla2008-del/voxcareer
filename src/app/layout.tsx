@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { ThemeProvider } from "@/components/theme";
 import { Toaster } from "@/components/ui/sonner";
+import { MigrationDialog } from "@/components/account";
 import { CareerProvider } from "@/lib/store";
 import "./globals.css";
 
@@ -29,7 +30,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <ThemeProvider>
-          <CareerProvider>{children}</CareerProvider>
+          <CareerProvider>
+            {children}
+            <MigrationDialog />
+          </CareerProvider>
           <Toaster position="bottom-right" />
         </ThemeProvider>
       </body>
