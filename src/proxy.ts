@@ -5,11 +5,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isPublicPath } from "./lib/cloud";
 
 const SESSION_COOKIE = "voxcareer_session"; // same name as src/lib/server/auth.ts (kept free of server imports)
+const GUEST_COOKIE = "voxcareer_guest"; // guest demo token set by /api/auth/guest (same format as src/lib/server/auth.ts)
 
 export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const hasSession = !!request.cookies.get(SESSION_COOKIE)?.value;
-  if (!hasSession && !isPublicPath(path)) {
+  const hasGuest = /^g_[0-9a-f]{32}$/.test(request.cookies.get(GUEST_COOKIE)?.value ?? "");
+  if (!hasSession && !hasGuest && !isPublicPath(path)) {
     return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent(path + request.nextUrl.search)}`, request.url));
   }
   return NextResponse.next();

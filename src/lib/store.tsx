@@ -19,6 +19,7 @@ type Ctx = State & {
   /** Whether someone is signed in is known. */
   authReady: boolean;
   account: Account | null;
+  isGuest: boolean;
   sync: SyncStatus;
   /** Loading the account's data failed: shown with a retry instead of an empty profile. */
   loadError: string | null;
@@ -35,6 +36,10 @@ type Ctx = State & {
   recordInterview: (conversationId: string, transcript: TranscriptLine[]) => Promise<void>;
   /** Called by the login and register pages once the session cookie is set. */
   signedIn: (account: Account) => void;
+  /** Starts the guest demo (server cookie + sample data, or this browser's saved guest copy). false = couldn't start. */
+  enterGuestDemo: () => Promise<{ ok: boolean; error?: string }>;
+  /** Ends the guest demo and deletes its browser copy. */
+  exitGuestDemo: () => Promise<void>;
   signOut: () => Promise<void>;
   /** Clears the demo data on the server (profile, resume, translations, transcript, jobs, interviews). The account stays. */
   resetDemoData: () => Promise<boolean>;
@@ -49,6 +54,27 @@ type Ctx = State & {
 
 const CareerContext = createContext<Ctx | null>(null);
 const LATER_KEY = "voxcareer:migration-later"; // sessionStorage: "Not now" lasts until the browser session ends
+/** Guest demo data lives only in this browser (localStorage), never in the database. */
+const GUEST_KEY = "voxcareer:guest-demo:v1";
+
+const guestState = (): State => ({
+  ...DEFAULT,
+  prefs: { name: "Aisha Rahman (Demo)", language: "en", goal: "grow", onboarded: true },
+  profile: structuredClone(DEMO_PROFILE),
+});
+
+const readGuest = (): State | null => {
+  try {
+    const raw = localStorage.getItem(GUEST_KEY);
+    return raw ? fromRow(JSON.parse(raw)) : null;
+  } catch {
+    return null; // storage blocked or unreadable: start from the sample
+  }
+};
+const hasGuestFlag = () => readGuest() !== null;
+const clearGuestFlag = () => {
+  try { localStorage.removeItem(GUEST_KEY); } catch { /* ignore */ }
+};
 
 /** Same-origin JSON call. The session is the httpOnly cookie; nothing secret is held in JavaScript. */
 async function api<T = Record<string, unknown>>(path: string, init?: { method?: string; body?: unknown }): Promise<{ status: number; data: T | null }> {
@@ -68,11 +94,13 @@ async function api<T = Record<string, unknown>>(path: string, init?: { method?: 
 /**
  * The signed-in user's career data. The database (demo accounts, see src/lib/server/accounts.ts) is the source of
  * truth: it is loaded on sign-in and every change is saved back (debounced). Saves name the version they started
- * from, so a second device or stale tab can't silently overwrite newer data. Nothing is kept in localStorage.
+ * from, so a second device or stale tab can't silently overwrite newer data. Nothing is kept in localStorage, except
+ * the guest demo (no account, no database), which lives only in this browser.
  */
 export function CareerProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(DEFAULT);
   const [account, setAccount] = useState<Account | null>(null);
+  const [isGuest, setIsGuest] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [sync, setSync] = useState<SyncStatus>("loading");
@@ -83,15 +111,19 @@ export function CareerProvider({ children }: { children: ReactNode }) {
   const [savedJson, setSavedJson] = useState(""); // what the database holds, as last loaded or saved
 
   const json = useMemo(() => JSON.stringify(toRow(state)), [state]);
-  const dirty = hydrated && json !== savedJson;
+  const dirty = hydrated && !isGuest && json !== savedJson; // guests save to this browser on every change
   // Latest values for async work started from handlers (save, flush): read when it runs, not when it was created.
-  const latest = useRef({ json, account });
-  useEffect(() => { latest.current = { json, account }; });
+  const latest = useRef({ json, account, isGuest });
+  useEffect(() => { latest.current = { json, account, isGuest }; });
 
   /** A different user (or none): drop the previous user's data from memory before anything else renders. */
   const accountId = useRef<string | null | undefined>(undefined); // undefined = not checked yet
   const switchAccount = useCallback((next: Account | null) => {
     setAuthReady(true);
+    if (next) {
+      clearGuestFlag();
+      setIsGuest(false);
+    }
     if (accountId.current !== undefined && accountId.current === (next?.id ?? null)) return;
     accountId.current = next?.id ?? null;
     version.current = null;
@@ -104,6 +136,38 @@ export function CareerProvider({ children }: { children: ReactNode }) {
     setAccount(next);
   }, []);
 
+  /** Shows the guest demo in this tab (saved browser copy, else the sample). */
+  const showGuest = useCallback(() => {
+    const demo = readGuest() ?? guestState();
+    try { localStorage.setItem(GUEST_KEY, JSON.stringify(toRow(demo))); } catch { /* still works for this tab */ }
+    accountId.current = "guest";
+    version.current = null;
+    setAccount(null);
+    setIsGuest(true);
+    setAuthReady(true);
+    setMigration(null);
+    setLoadError(null);
+    setState(demo);
+    setSavedJson(JSON.stringify(toRow(demo)));
+    setHydrated(true);
+    setSync("saved");
+  }, []);
+
+  /** The server cookie lets the AI features (extraction, translation, voice, jobs) answer guests. */
+  const enterGuestDemo = useCallback(async () => {
+    const { status, data } = await api<{ error?: string }>("/api/auth/guest", { method: "POST" });
+    if (status !== 200) return { ok: false, error: data?.error ?? "Couldn't start the demo. Check your connection and try again." };
+    showGuest();
+    return { ok: true };
+  }, [showGuest]);
+
+  const exitGuestDemo = useCallback(async () => {
+    await api("/api/auth/guest", { method: "DELETE" });
+    clearGuestFlag();
+    setIsGuest(false);
+    switchAccount(null);
+  }, [switchAccount]);
+
   /** The session ended on the server (expired, logged out elsewhere, account deleted): back to login. */
   const sessionEnded = useCallback(() => {
     switchAccount(null);
@@ -112,13 +176,15 @@ export function CareerProvider({ children }: { children: ReactNode }) {
 
   // ---------------------------------------------------------------- who is signed in
   useEffect(() => {
-    void api<{ user: Account }>("/api/auth/me").then(({ status, data }) => {
+    void api<{ user?: Account; guest?: boolean }>("/api/auth/me").then(({ status, data }) => {
       if (status === 200 && data?.user) return switchAccount(data.user);
+      if (status === 200 && data?.guest) return showGuest();
+      if (hasGuestFlag()) return void enterGuestDemo().then((r) => { if (!r.ok) sessionEnded(); }); // guest cookie expired: renew it
       if (status === 401) return sessionEnded(); // no session, or an expired/invalid cookie
       switchAccount(null);
       if (!isPublicPath(location.pathname)) setLoadError("Couldn't reach your account. Check your connection and try again.");
     });
-  }, [switchAccount, sessionEnded]);
+  }, [switchAccount, showGuest, enterGuestDemo, sessionEnded]);
 
   // ---------------------------------------------------------------- load
   const adopt = useCallback((row: Row) => {
@@ -153,8 +219,8 @@ export function CareerProvider({ children }: { children: ReactNode }) {
   // ---------------------------------------------------------------- save
   const save = useCallback((): Promise<boolean> => {
     if (saving.current) return saving.current;
-    const { json: snapshot, account: acct } = latest.current;
-    if (!acct || version.current === null) return Promise.resolve(false);
+    const { json: snapshot, account: acct, isGuest: guest } = latest.current;
+    if (guest || !acct || version.current === null) return Promise.resolve(false);
     const run = (async () => {
       setSync("saving");
       const { status, data } = await api<{ version: number }>("/api/account", { method: "PUT", body: { version: version.current, row: JSON.parse(snapshot) } });
@@ -171,18 +237,24 @@ export function CareerProvider({ children }: { children: ReactNode }) {
   }, [sessionEnded]);
 
   useEffect(() => {
-    if (!dirty || sync === "conflict" || sync === "saving" || migration) return;
+    if (isGuest || !dirty || sync === "conflict" || sync === "saving" || migration) return;
     const t = setTimeout(() => void save(), sync === "error" ? 5000 : 800); // failed saves keep retrying
     return () => clearTimeout(t);
-  }, [json, dirty, sync, migration, save]);
+  }, [isGuest, json, dirty, sync, migration, save]);
+
+  // Guest demo: every change goes straight to this browser's copy.
+  useEffect(() => {
+    if (!isGuest || !hydrated) return;
+    try { localStorage.setItem(GUEST_KEY, json); } catch { /* storage full or blocked: the tab keeps working */ }
+  }, [isGuest, hydrated, json]);
 
   // Unsaved changes: ask before the tab closes.
   useEffect(() => {
-    if (!dirty && sync !== "saving") return;
+    if (isGuest || (!dirty && sync !== "saving")) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     addEventListener("beforeunload", warn);
     return () => removeEventListener("beforeunload", warn);
-  }, [dirty, sync]);
+  }, [isGuest, dirty, sync]);
 
   const update: Ctx["update"] = useCallback((patch) =>
     setState((s) => ({ ...s, ...(typeof patch === "function" ? patch(s) : patch) })), []);
@@ -204,24 +276,30 @@ export function CareerProvider({ children }: { children: ReactNode }) {
   };
 
   const flush = async () => {
+    if (latest.current.isGuest) return true;
     if (saving.current) await saving.current;
     if (!dirty) return true;
     return sync === "conflict" ? false : save();
   };
 
   const recordInterview = useCallback(async (conversationId: string, transcript: TranscriptLine[]) => {
-    if (!latest.current.account || !transcript.length) return;
+    if (latest.current.isGuest || !latest.current.account || !transcript.length) return;
     const { status } = await api("/api/account/interviews", { method: "POST", body: { conversationId, kind: "interview", transcript } });
     if (status !== 200) console.warn(`[account] interview history not saved (${status})`); // the transcript is still on the profile
   }, []);
 
   const signOut = async () => {
+    if (latest.current.isGuest) return exitGuestDemo();
     await api("/api/auth/logout", { method: "POST" });
     try { sessionStorage.removeItem(LATER_KEY); } catch { /* ignore */ }
     switchAccount(null);
   };
 
   const resetDemoData = async () => {
+    if (latest.current.isGuest) { // back to the sample profile, in this browser only
+      setState(guestState());
+      return true;
+    }
     if (saving.current) await saving.current;
     const { status, data } = await api<{ row: Row }>("/api/account/reset", { method: "POST", body: { confirm: "RESET" } });
     if (status === 401) { sessionEnded(); return false; }
@@ -231,6 +309,7 @@ export function CareerProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteAccount = async () => {
+    if (latest.current.isGuest) return { ok: false, error: "The guest demo has no account to delete." };
     const { status, data } = await api<{ error?: string }>("/api/account", { method: "DELETE", body: { confirm: "DELETE" } });
     if (status !== 200) return { ok: false, error: data?.error ?? "Couldn't reach the server. Nothing was deleted." };
     try { sessionStorage.removeItem(LATER_KEY); } catch { /* ignore */ }
@@ -285,14 +364,14 @@ export function CareerProvider({ children }: { children: ReactNode }) {
     <CareerContext.Provider
       value={{
         ...state,
-        hydrated, authReady, account, sync, loadError, dirty,
+        hydrated, authReady, account, isGuest, sync, loadError, dirty,
         update,
         loadDemo: () =>
           update((s) => ({
             profile: structuredClone(DEMO_PROFILE), // carries source: "demo"
             prefs: { ...s.prefs, name: s.prefs.name || "Aisha", onboarded: true },
           })),
-        refreshFromCloud, keepThisVersion, flush, recordInterview, signedIn: switchAccount, signOut,
+        refreshFromCloud, keepThisVersion, flush, recordInterview, signedIn: switchAccount, enterGuestDemo, exitGuestDemo, signOut,
         resetDemoData, deleteAccount,
         migration, migrate, postponeMigration, discardBrowserCopy,
       }}

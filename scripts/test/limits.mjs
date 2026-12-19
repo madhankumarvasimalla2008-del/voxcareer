@@ -23,7 +23,7 @@ async function post(path, body, { ip, cookie, raw } = {}) {
     body: raw ?? JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  return { status: res.status, data, retryAfter: res.headers.get("retry-after"), cookie: res.headers.get("set-cookie")?.split(";")[0] };
+  return { status: res.status, data, retryAfter: res.headers.get("retry-after"), cookie: res.headers.getSetCookie().find((c) => c.startsWith("voxcareer_session="))?.split(";")[0] };
 }
 const login = (u, password, ip) => post("/api/auth/login", { email: u.email, password }, { ip });
 

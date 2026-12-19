@@ -283,6 +283,15 @@ await test("signed out: 401 before ElevenLabs or Gemini are called", async () =>
   } finally { authStub.session.signedIn = true; }
 });
 
+await test("guest demo: signed out but in the guest demo, extraction works", async () => {
+  scenario(conversation(), [geminiOk()]);
+  authStub.session.signedIn = false;
+  authStub.session.guest = true;
+  try {
+    assert.equal((await post({ conversationId: "conv_guest" })).status, 200);
+  } finally { authStub.session.signedIn = true; authStub.session.guest = false; }
+});
+
 await test("duplicate requests share one extraction", async () => {
   scenario(conversation(), [overloaded, geminiOk()]);
   const [a, b] = await Promise.all([post({ conversationId: "conv_dup" }), post({ conversationId: "conv_dup" })]);

@@ -20,14 +20,22 @@ export default function LoginPage() {
 function LoginForm() {
   const params = useSearchParams();
   const router = useRouter();
-  const { account, authReady, signedIn } = useCareer();
+  const { account, isGuest, authReady, signedIn, enterGuestDemo } = useCareer();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const next = safeNext(params.get("next"));
   const notice = params.get("deleted") ? "Your demo account and all its data were deleted." : null;
 
-  // Already signed in (the proxy can't tell from the cookie alone whether it's still valid).
-  useEffect(() => { if (authReady && account) router.replace(next); }, [authReady, account, next, router]);
+  // Already signed in or in guest demo mode.
+  useEffect(() => { if (authReady && (account || isGuest)) router.replace(next); }, [authReady, account, isGuest, next, router]);
+
+  const continueAsGuest = async () => {
+    setBusy(true);
+    const res = await enterGuestDemo();
+    if (res.ok) return location.replace("/dashboard"); // full load: skips any signed-out redirect cached by prefetch
+    setBusy(false);
+    setError(res.error ?? "Couldn't start the demo.");
+  };
 
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -49,14 +57,29 @@ function LoginForm() {
   };
 
   return (
-    <form onSubmit={submit} className="space-y-5">
-      {notice && <Notice tone="success">{notice}</Notice>}
-      {error && <Notice tone="error">{error}</Notice>}
-      <Field label="Email" name="email" type="email" autoComplete="email" required autoFocus />
-      <Field label="Password" name="password" type="password" autoComplete="current-password" required />
-      <Button type="submit" variant="ember" size="lg" className="h-10 w-full" disabled={busy}>
-        {busy && <Loader2 className="animate-spin" />} {busy ? "Logging in…" : "Log in"}
-      </Button>
-    </form>
+    <div className="space-y-5">
+      <form onSubmit={submit} className="space-y-5">
+        {notice && <Notice tone="success">{notice}</Notice>}
+        {error && <Notice tone="error">{error}</Notice>}
+        <Field label="Email" name="email" type="email" autoComplete="email" required autoFocus />
+        <Field label="Password" name="password" type="password" autoComplete="current-password" required />
+        <Button type="submit" variant="ember" size="lg" className="h-10 w-full" disabled={busy}>
+          {busy && <Loader2 className="animate-spin" />} {busy ? "Logging in…" : "Log in"}
+        </Button>
+      </form>
+      <div className="relative flex items-center py-1">
+        <div className="h-px flex-1 bg-border" />
+        <span className="px-3 text-xs uppercase tracking-wider text-muted-foreground">or</span>
+        <div className="h-px flex-1 bg-border" />
+      </div>
+      <div className="space-y-2">
+        <Button type="button" variant="outline" size="lg" className="h-10 w-full font-medium" onClick={continueAsGuest} disabled={busy}>
+          Continue as Guest
+        </Button>
+        <p className="text-center text-xs text-muted-foreground">
+          Guest Demo: opens the dashboard right away with a fictional sample candidate. Saved in this browser only.
+        </p>
+      </div>
+    </div>
   );
 }

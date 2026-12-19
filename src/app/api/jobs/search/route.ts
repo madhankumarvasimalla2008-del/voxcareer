@@ -4,14 +4,14 @@ import { z } from "zod";
 import { assertSameOrigin, errorResponse, HttpError } from "@/lib/server/elevenlabs";
 import { listVacancies } from "@/lib/server/job-source";
 import { currentJob, jobDetails, searchJobs, SearchInput } from "@/features/jobs/search";
-import { requireUser } from "@/lib/server/auth";
+import { requireUserOrGuest } from "@/lib/server/auth";
 
 const Body = z.union([z.object({ job_id: z.string().min(1).max(80) }).strict(), SearchInput]);
 
 export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
-    await requireUser(); // signed-in users only (401 otherwise)
+    await requireUserOrGuest(); // signed-in users or the guest demo (401 otherwise)
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) throw new HttpError(400, "Invalid search request.");
     const jobs = await listVacancies();

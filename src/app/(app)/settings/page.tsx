@@ -17,7 +17,7 @@ import { useCareer } from "@/lib/store";
 type Interview = { id: string; kind: string; created_at: string; lines: number };
 
 export default function SettingsPage() {
-  const { hydrated, account, prefs, transcript, pendingTranscript, dirty, sync, update, refreshFromCloud, resetDemoData } = useCareer();
+  const { hydrated, account, isGuest, prefs, transcript, pendingTranscript, dirty, sync, update, refreshFromCloud, resetDemoData } = useCareer();
   const logout = useLogout();
   const [refreshing, setRefreshing] = useState(false);
   const [confirmRefresh, setConfirmRefresh] = useState(false);
@@ -31,6 +31,7 @@ export default function SettingsPage() {
       .then((d) => setHistory(d.interviews ?? [])).catch(() => setHistory([]));
   }, [account, historyTick]);
 
+  if (hydrated && isGuest) return <GuestSettings />;
   if (!hydrated || !account) return <PageSkeleton />;
 
   const refresh = async () => {
@@ -221,5 +222,39 @@ function DeleteDialog({ open, onClose, email }: { open: boolean; onClose: () => 
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Guest demo: no account. Data lives in this browser; reset goes back to the sample candidate. */
+function GuestSettings() {
+  const { prefs, update, resetDemoData } = useCareer();
+  const logout = useLogout();
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <div className="space-y-8">
+      <PageHeader eyebrow="Guest Demo" title="Demo settings" description="You're exploring VOXCAREER as a guest, with a fictional sample candidate." />
+      <p className="flex gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+        <FlaskConical className="mt-0.5 size-4 shrink-0" />
+        <span><span className="font-medium">Guest Demo, no account.</span> Your changes are saved in this browser only and are removed when you exit the demo. Don&apos;t enter real personal details. Create an account to keep your data.</span>
+      </p>
+      <Card className="space-y-5">
+        <h2 className="text-lg font-medium">Profile</h2>
+        <NameForm key={prefs.name} name={prefs.name} onSave={(name) => { update((s) => ({ prefs: { ...s.prefs, name } })); toast.success("Name saved in this browser."); }} />
+      </Card>
+      <Card className="space-y-6">
+        <h2 className="text-lg font-medium">Start over</h2>
+        <Row icon={<RotateCcw />} title="Reset demo data"
+          text="Replaces everything you changed with the original sample candidate, profile and resume."
+          action={<Button variant="outline" onClick={async () => {
+            if (!confirm) return setConfirm(true);
+            await resetDemoData();
+            setConfirm(false);
+            toast.success("Demo data reset to the sample candidate.");
+          }}>{confirm ? "Click again to reset" : "Reset demo data"}</Button>} />
+      </Card>
+      <div className="flex justify-end">
+        <Button variant="outline" onClick={() => void logout()}><LogOut /> Exit demo</Button>
+      </div>
+    </div>
   );
 }

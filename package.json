@@ -22,7 +22,8 @@
     "db:migrate": "jiti scripts/db-migrate.ts",
     "check:db": "jiti scripts/check-db.ts",
     "db:inspect": "jiti scripts/db-inspect.ts",
-    "test:limits": "node scripts/test/limits.mjs"
+    "test:limits": "node scripts/test/limits.mjs",
+    "test:guest": "node scripts/test/guest.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

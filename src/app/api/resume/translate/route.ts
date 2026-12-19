@@ -2,14 +2,14 @@
 // from the profile, so a translation never overwrites the original.
 import { assertSameOrigin, errorResponse, HttpError } from "@/lib/server/elevenlabs";
 import { TranslateRequest, translateItems } from "@/lib/server/translate-resume";
-import { requireUser } from "@/lib/server/auth";
+import { requireUserOrGuest } from "@/lib/server/auth";
 
 export const maxDuration = 120; // LLM budget ≤95s, Gemini and OpenRouter fallback included
 
 export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
-    await requireUser(); // signed-in users only (401 otherwise)
+    await requireUserOrGuest(); // signed-in users or the guest demo (401 otherwise)
     const body = TranslateRequest.safeParse(await req.json().catch(() => null));
     if (!body.success) throw new HttpError(400, "Invalid translation request.");
     const out = await translateItems(body.data.language, body.data.items, body.data.keep);

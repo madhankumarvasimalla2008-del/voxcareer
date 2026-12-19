@@ -263,6 +263,15 @@ await test("signed out: 401, no translation call", async () => {
   } finally { authStub.session.signedIn = true; }
 });
 
+await test("guest demo: signed out but in the guest demo, translation is allowed past auth", async () => {
+  scenario([]);
+  authStub.session.signedIn = false;
+  authStub.session.guest = true;
+  try {
+    assert.notEqual((await post({ language: "en", items: items(["విజయవాడ"]) })).status, 401);
+  } finally { authStub.session.signedIn = true; authStub.session.guest = false; }
+});
+
 await test("logs carry no resume content or keys", () => {
   const all = logs.join("\n");
   for (const s of ["fake-gemini-key-for-tests", "fake-openrouter-key", "సపోర్ట్", "Support Engineer", "Divyaa", "సంవత్సరాల"]) assert.ok(!all.includes(s), "log leak");

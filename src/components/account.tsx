@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Menu } from "@base-ui/react/menu";
-import { AlertTriangle, Check, CloudOff, Loader2, LogOut, RefreshCw, Settings } from "lucide-react";
+import { AlertTriangle, Check, CloudOff, Loader2, LogOut, PlayCircle, RefreshCw, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -26,11 +26,11 @@ export function Avatar({ className }: { className?: string }) {
 
 /** Logs out after saving pending changes; if they can't be saved, says so and offers to log out anyway. */
 export function useLogout() {
-  const { flush, signOut } = useCareer();
+  const { flush, signOut, isGuest } = useCareer();
   const router = useRouter();
   const out = async () => {
     await signOut();
-    router.replace("/login");
+    router.replace(isGuest ? "/" : "/login"); // the guest demo ends on the landing page
   };
   return async () => {
     if (await flush()) return out();
@@ -42,9 +42,17 @@ export function useLogout() {
 }
 
 export function AccountMenu() {
-  const { account } = useCareer();
+  const { account, isGuest, exitGuestDemo } = useCareer();
+  const router = useRouter();
   const name = useDisplayName();
   const logout = useLogout();
+  if (isGuest) {
+    return (
+      <Button variant="outline" size="sm" onClick={async () => { await exitGuestDemo(); router.replace("/"); }}>
+        <LogOut className="size-3.5" /> Exit demo
+      </Button>
+    );
+  }
   if (!account) return null;
   const item = "flex w-full cursor-default items-center gap-2 rounded-md px-2.5 py-2 text-sm outline-none data-highlighted:bg-muted";
   return (
@@ -71,7 +79,14 @@ export function AccountMenu() {
 }
 
 export function SyncBadge() {
-  const { sync, hydrated, dirty } = useCareer();
+  const { sync, hydrated, dirty, isGuest } = useCareer();
+  if (isGuest) {
+    return (
+      <span role="status" className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-amber-600 dark:text-amber-400">
+        Guest Demo
+      </span>
+    );
+  }
   if (!hydrated) return null;
   const s = sync === "saved" && dirty ? "saving" : sync;
   const view = {
@@ -91,10 +106,20 @@ export function SyncBadge() {
 
 /** Problems with the cloud copy, shown under the navigation until resolved. */
 export function AccountBanners() {
-  const { sync, loadError, account, refreshFromCloud, keepThisVersion } = useCareer();
+  const { sync, loadError, account, isGuest, exitGuestDemo, refreshFromCloud, keepThisVersion } = useCareer();
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const act = (fn: () => Promise<unknown>) => async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
   const bar = "mx-auto mt-4 flex w-full max-w-7xl flex-col gap-3 rounded-xl border p-4 text-sm sm:flex-row sm:items-center sm:justify-between";
+
+  if (isGuest) {
+    return (
+      <div role="status" className={cn(bar, "border-amber-500/30 bg-amber-500/10")}>
+        <p><span className="font-semibold">Guest Demo:</span> you&apos;re exploring with a fictional sample candidate. Changes are kept in this browser only, not in an account. Don&apos;t enter real personal details.</p>
+        <Button size="sm" variant="outline" onClick={async () => { await exitGuestDemo(); router.replace("/"); }}>Exit demo</Button>
+      </div>
+    );
+  }
 
   if (loadError) {
     return (
@@ -192,11 +217,32 @@ export function MigrationDialog() {
   );
 }
 
-/** Landing-page header: Log in / Create account, or the account menu when signed in. */
+/** Starts the guest demo and opens the dashboard: no account, no database. */
+export function GuestDemoButton({ className, size = "lg", label = "Try Live Demo" }: { className?: string; size?: "lg" | "xl"; label?: string }) {
+  const { enterGuestDemo } = useCareer();
+  const [busy, setBusy] = useState(false);
+  const start = async () => {
+    setBusy(true);
+    const res = await enterGuestDemo();
+    // Full page load on purpose: a client navigation reuses the signed-out redirect Next prefetched for /dashboard
+    // (router.refresh() only clears the current route), which sent new guests to /login.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    if (res.ok) return location.assign("/dashboard");
+    setBusy(false);
+    toast.error(res.error ?? "Couldn't start the demo.");
+  };
+  return (
+    <Button type="button" variant="ember" size={size} className={className} onClick={start} disabled={busy}>
+      {busy ? <Loader2 className="animate-spin" /> : <PlayCircle />} {label}
+    </Button>
+  );
+}
+
+/** Landing-page header: Try Live Demo / Log in / Create account, or the account menu when signed in or in the demo. */
 export function HeaderAccount() {
-  const { account, authReady } = useCareer();
+  const { account, isGuest, authReady } = useCareer();
   if (!authReady) return <span className="h-9 w-40" aria-hidden />;
-  if (account) {
+  if (account || isGuest) {
     return (
       <div className="flex items-center gap-2">
         <Link href="/dashboard" className={buttonVariants({ size: "lg", className: "rounded-full px-3 sm:px-4" })}>
@@ -209,7 +255,8 @@ export function HeaderAccount() {
   return (
     <div className="flex items-center gap-2">
       <Link href="/login" className={buttonVariants({ variant: "ghost", size: "lg", className: "rounded-full px-3" })}>Log in</Link>
-      <Link href="/register" className={buttonVariants({ size: "lg", className: "rounded-full px-4" })}>Create account</Link>
+      <Link href="/register" className={buttonVariants({ variant: "outline", size: "lg", className: "hidden rounded-full px-4 sm:inline-flex" })}>Create account</Link>
+      <GuestDemoButton className="rounded-full px-3 sm:px-4" label="Try Demo" />
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { assertSameOrigin, elevenLabsConfig, errorResponse, getTranscript, HttpError } from "@/lib/server/elevenlabs";
 import { extractProfile, extractProfileUpdate } from "@/lib/server/extract-profile";
 import { isFocus, type ExistingRef } from "@/features/profile-update/fields";
-import { requireUser } from "@/lib/server/auth";
+import { requireUserOrGuest } from "@/lib/server/auth";
 
 export const maxDuration = 120; // ElevenLabs ≤15s + LLM budget ≤95s, Gemini and OpenRouter fallback included (see RETRY in extract-profile)
 
@@ -21,7 +21,7 @@ const inflight = new Map<string, Promise<Result>>();
 export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser(); // signed-in users only (401 otherwise)
+    const user = await requireUserOrGuest(); // signed-in users or the guest demo (401 otherwise)
     const cfg = elevenLabsConfig();
     if (!cfg) throw new HttpError(503, "ElevenLabs isn't configured on the server, so there's no live transcript to read.");
     const body = await req.json().catch(() => null);

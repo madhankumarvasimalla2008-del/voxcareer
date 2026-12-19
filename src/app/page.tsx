@@ -4,7 +4,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowRight, AudioLines, FileCheck2, FileText, Languages, Map, Mic, Play, ScanSearch, ServerCog, ShieldCheck, Sparkles } from "lucide-react";
 import { ELEVENLABS_URL, Eyebrow, IntegrationLockup, Logo, PoweredByElevenLabs } from "@/components/brand";
-import { HeaderAccount } from "@/components/account";
+import { GuestDemoButton, HeaderAccount } from "@/components/account";
 import { ThemeToggle } from "@/components/theme";
 import { Waveform } from "@/components/waveform";
 import { buttonVariants } from "@/components/ui/button";
@@ -69,7 +69,8 @@ export default function Landing() {
           </motion.p>
           <motion.div initial="hidden" animate="show" variants={fade} custom={3}
             className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <Link href="/onboarding" className={buttonVariants({ variant: "ember", size: "xl" })}>
+            <GuestDemoButton size="xl" label="Try Live Demo — no sign-up" />
+            <Link href="/onboarding" className={buttonVariants({ variant: "outline", size: "xl" })}>
               Build My Resume <ArrowRight />
             </Link>
             <a href="#how" className={buttonVariants({ variant: "outline", size: "xl" })}>
@@ -191,8 +192,9 @@ export default function Landing() {
       {/* CTA */}
       <section className="mx-auto w-full max-w-7xl px-4 py-24 text-center md:px-6">
         <h2 className="mx-auto max-w-2xl text-3xl font-medium md:text-5xl">Your next opportunity starts with a conversation.</h2>
-        <div className="mt-8 flex justify-center gap-3">
-          <Link href="/onboarding" className={buttonVariants({ variant: "ember", size: "xl" })}>
+        <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <GuestDemoButton size="xl" label="Try Live Demo" />
+          <Link href="/onboarding" className={buttonVariants({ variant: "outline", size: "xl" })}>
             Build My Resume <ArrowRight />
           </Link>
         </div>
